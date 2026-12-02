@@ -2086,4 +2086,342 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get focusAccountBalanceChanged => '表单打开期间账户余额已发生变化。修改余额前请重新打开表单。';
+
+  @override
+  String get quickActionExpense => '记录支出';
+
+  @override
+  String get quickActionIncome => '记录收入';
+
+  @override
+  String get institutionLogo => '银行或电子钱包标志';
+
+  @override
+  String get institutionAuto => '按名称自动识别';
+
+  @override
+  String get institutionGeneric => '默认图标';
+
+  @override
+  String get creditCards => '信用卡';
+
+  @override
+  String get creditAdd => '添加信用卡';
+
+  @override
+  String get creditEmpty => '添加信用卡以记录消费并估算账单。';
+
+  @override
+  String get creditSetup => '设置信用卡';
+
+  @override
+  String get creditSetupHint => '已有未偿债务将作为信用卡期初余额。';
+
+  @override
+  String get creditName => '信用卡名称';
+
+  @override
+  String get creditLimit => '信用额度';
+
+  @override
+  String get creditAvailable => '可用额度';
+
+  @override
+  String get creditOutstanding => '未偿总额';
+
+  @override
+  String get creditClosingDay => '账单日（1–31）';
+
+  @override
+  String get creditDueDay => '还款日（1–31）';
+
+  @override
+  String get creditOpening => '期初欠款';
+
+  @override
+  String get creditSettingsHint => '还款日早于或等于账单日时，账单在次月到期。';
+
+  @override
+  String get creditEstimate => '预计应还金额';
+
+  @override
+  String get creditCycle => '账单明细';
+
+  @override
+  String get creditCarryover => '以前月份未付款';
+
+  @override
+  String get creditClosing => '出账';
+
+  @override
+  String get creditDue => '到期';
+
+  @override
+  String get creditNoLines => '本月暂无账单明细。';
+
+  @override
+  String get creditPurchase => '记录消费';
+
+  @override
+  String get creditPurchaseEdit => '编辑消费';
+
+  @override
+  String get creditPurchaseActions => '管理消费';
+
+  @override
+  String get creditMerchant => '商户或说明';
+
+  @override
+  String get creditPurchaseDate => '消费日期';
+
+  @override
+  String get creditHistory => '消费记录';
+
+  @override
+  String get creditNoPurchases => '此账单月暂无消费或分期。';
+
+  @override
+  String get creditInstallmentRemaining => '本期剩余';
+
+  @override
+  String get creditPayments => '还款记录';
+
+  @override
+  String get creditPaymentActions => '管理还款';
+
+  @override
+  String get creditPaymentEdit => '编辑还款';
+
+  @override
+  String get creditPaymentDelete => '删除此还款记录？';
+
+  @override
+  String get creditPaymentDeleteHint => '账户余额和未偿账单将重新计算。';
+
+  @override
+  String get creditRecordPayment => '记录还款';
+
+  @override
+  String get creditConvert => '转为分期';
+
+  @override
+  String get creditEditPlan => '编辑分期';
+
+  @override
+  String get creditPlanMonths => '分期期数（2–60）';
+
+  @override
+  String get creditPlanFee => '费用和利息总额';
+
+  @override
+  String get creditFirstBill => '首期账单月份';
+
+  @override
+  String get creditPlanHint => '输入银行批准的期数和总费用，MoneyWork 会记录还款计划。';
+
+  @override
+  String get creditInstallment => '分期';
+
+  @override
+  String get creditResetPlan => '取消分期计划';
+
+  @override
+  String get creditPartPaid => '已部分或全部还清';
+
+  @override
+  String get creditPaidEditHint => '还款后仍可修改消费说明和所用信用卡。';
+
+  @override
+  String get creditDeletePurchase => '删除此消费记录？';
+
+  @override
+  String get creditDeletePurchaseHint => '此消费及其分期计划（如有）将被删除，账单和可用额度将重新计算。';
+
+  @override
+  String get creditHistoryChanged => '交易已更改。请重新打开以查看最新信息。';
+
+  @override
+  String get creditDeleteCard => '删除此信用卡？';
+
+  @override
+  String get creditSaveError => '信用卡更改未保存，请重试。';
+
+  @override
+  String get creditPreviousMonth => '上个月';
+
+  @override
+  String get creditNextMonth => '下个月';
+
+  @override
+  String get creditThisMonth => '本月';
+
+  @override
+  String get creditNewGroup => '新建共享额度组';
+
+  @override
+  String get creditGroup => '共享额度组';
+
+  @override
+  String get creditGroupEdit => '编辑共享额度组';
+
+  @override
+  String get creditGroupName => '组名，例如 BCA';
+
+  @override
+  String get creditGroupHint => '共享额度和账单的信用卡请选择同一组。';
+
+  @override
+  String get creditSharedLimit => '共享额度';
+
+  @override
+  String get creditSharedAvailable => '共享可用额度';
+
+  @override
+  String get creditGroupDetails => '查看组账单';
+
+  @override
+  String get creditNoGroupCards => '添加实体卡以按卡分别查看消费记录。';
+
+  @override
+  String get creditEditPhysical => '编辑信用卡';
+
+  @override
+  String get creditCardDesign => '卡面样式';
+
+  @override
+  String get creditCardSlate => '深灰色';
+
+  @override
+  String get creditCardEmerald => '绿色';
+
+  @override
+  String get creditLastFour => '末四位数字（选填）';
+
+  @override
+  String get creditChoosePhysical => '使用的信用卡';
+
+  @override
+  String get creditAssignPhysical => '选择或更改信用卡';
+
+  @override
+  String get creditUnassigned => '尚未指定信用卡';
+
+  @override
+  String get creditCardOutstanding => '此卡未偿消费';
+
+  @override
+  String get creditDeleteGroup => '删除此额度组？';
+
+  @override
+  String get creditGroupDeleteAction => '删除额度组';
+
+  @override
+  String get creditGroupDeleteDescription => '此额度组中的所有卡片和已记录的期初余额也将被删除。';
+
+  @override
+  String get creditGroupDeleteHistoryHint =>
+      '此额度组的消费记录和分期计划将被删除。已记录的还款仍会作为支出保留在原账户中。';
+
+  @override
+  String get creditGroupDeleteOutstandingHint => '此额度组的未偿账单也会从 MoneyWork 中移除。';
+
+  @override
+  String get creditCardSearch => '搜索银行或信用卡名称';
+
+  @override
+  String get creditCardNoResults => '未找到信用卡样式。';
+
+  @override
+  String get depositType => '定期存款';
+
+  @override
+  String get depositPrincipal => '存款本金';
+
+  @override
+  String get depositRate => '年利率';
+
+  @override
+  String get depositTaxRate => '利息税率';
+
+  @override
+  String get depositStart => '存入日期';
+
+  @override
+  String get depositMaturity => '到期日期';
+
+  @override
+  String get depositGross => '累计税前利息';
+
+  @override
+  String get depositTax => '累计利息税';
+
+  @override
+  String get depositNet => '累计税后利息';
+
+  @override
+  String get depositPayout => '预计到期兑付金额';
+
+  @override
+  String get depositValue => '今日估值';
+
+  @override
+  String get depositTaxHint => '可按银行实际代扣税率调整。';
+
+  @override
+  String get depositEstimateHint => '按实际日历天数 ÷ 365 估算税后单利，到期后停止计息。';
+
+  @override
+  String get creditPayInFull => '出账后全额支付';
+
+  @override
+  String get creditPostingDate => '入账日期';
+
+  @override
+  String get creditPaymentPostingDate => '还款入账日期';
+
+  @override
+  String get creditMonthlyAmount => '每期金额（选填）';
+
+  @override
+  String get creditPreviousStatement => '上期账单余额';
+
+  @override
+  String get creditCyclePayments => '本出账周期还款';
+
+  @override
+  String get creditCycleAdvancePayments => '其中用于未来分期的金额';
+
+  @override
+  String get creditCycleCharges => '本周期新增账款';
+
+  @override
+  String get creditPrintedEstimate => '预计出账时应还金额';
+
+  @override
+  String get creditFutureInstallments => '出账后剩余分期';
+
+  @override
+  String get creditAvailableAtClose => '预计出账时可用额度';
+
+  @override
+  String get creditOpeningMonth => '期初余额到期月份';
+
+  @override
+  String get creditPayInstallment => '支付分期';
+
+  @override
+  String get creditPreviouslyPaid => '记录前已付期数（选填）';
+
+  @override
+  String get creditRemainingPlanAmount => '剩余分期总额';
+
+  @override
+  String creditInstallmentNumber(int number, int total) {
+    return '第 $number/$total 期';
+  }
+
+  @override
+  String creditInstallmentsPaid(int paid, int total) {
+    return '已付 $paid/$total 期';
+  }
 }

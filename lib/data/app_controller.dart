@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
-import 'package:flutter/material.dart' show ThemeMode, Locale;
+import 'package:flutter/material.dart' show DateUtils, ThemeMode, Locale;
 import 'package:moneywork/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -14,6 +14,7 @@ import '../firebase/firebase_config.dart';
 import '../firebase/firestore_storage.dart';
 import '../firebase/key_session.dart';
 import '../models/account.dart';
+import '../models/credit_card.dart';
 import '../models/debt.dart';
 import '../models/investment.dart';
 import '../models/receivable.dart';
@@ -107,6 +108,7 @@ class AppController extends AsyncNotifier<AppState> {
   StreamSubscription<DisplayOrderUpdate>? _orderSubscription;
   final _remoteOrders = <DisplayOrderKind, DisplayOrderUpdate>{};
   int _staging = 0;
+  bool _stagingCardChange = false;
   bool _refreshing = false;
 
   void _setSyncStatus(SyncStatus next) {
@@ -127,6 +129,10 @@ class AppController extends AsyncNotifier<AppState> {
       _orderSubscription?.cancel();
     });
     final storage = ref.watch(storageProvider);
+    // A reload may already have listeners on syncStatusProvider. Defer this
+    // cross-provider update until Riverpod has finished building this provider.
+    await Future<void>.value();
+    if (_disposed) return const AppState();
     _setSyncStatus(const SyncStatus(SyncPhase.loading));
     AppState loaded;
     try {
@@ -171,10 +177,14 @@ class AppController extends AsyncNotifier<AppState> {
     return sorted;
   }
 
-  Future<void> _commit(AppState next) async {
+  Future<void> _commit(AppState next, {bool cardChange = false}) async {
     if (_refreshing) {
       throw StateError('Data sedang dimuat ulang. Coba lagi setelah selesai.');
     }
+    if (_stagingCardChange || (cardChange && _staging > 0)) {
+      throw StateError('Penyimpanan masih berlangsung. Coba lagi.');
+    }
+    _stagingCardChange = cardChange;
     _staging++;
     try {
       // Pastikan daftar transaksi selalu terurut dari tanggal paling baru.
@@ -199,6 +209,7 @@ class AppController extends AsyncNotifier<AppState> {
       _enqueueSave(finalState);
     } finally {
       _staging--;
+      if (cardChange) _stagingCardChange = false;
       _applyRemoteOrder();
     }
   }
@@ -412,6 +423,7 @@ class AppController extends AsyncNotifier<AppState> {
     required AccountType type,
     double initialBalance = 0,
     String accountNumber = '',
+    String? institutionId,
   }) async {
     final account = Account(
       id: _uuid.v4(),
@@ -419,6 +431,7 @@ class AppController extends AsyncNotifier<AppState> {
       type: type,
       balance: initialBalance,
       accountNumber: accountNumber,
+      institutionId: institutionId,
       createdAt: DateTime.now(),
     );
     await _commit(_current.copyWith(
@@ -434,14 +447,36 @@ class AppController extends AsyncNotifier<AppState> {
 
   /// Hapus akun beserta transaksi yang terkait dengannya.
   Future<void> deleteAccount(String id) async {
+    final cardPaymentTotals = <String, double>{};
+    final managedIds = _current.debts
+        .where((debt) => debt.cardSettings != null)
+        .map((debt) => debt.id)
+        .toSet();
+    for (final tx in _current.transactions) {
+      final cardId = tx.linkedDebtId;
+      if (cardId != null && managedIds.contains(cardId) && tx.accountId == id) {
+        cardPaymentTotals.update(cardId, (total) => total + tx.amount,
+            ifAbsent: () => tx.amount);
+      }
+    }
     final accounts = _current.accounts.where((a) => a.id != id).toList();
     final transactions = _current.transactions
         .where((t) => t.accountId != id && t.toAccountId != id)
         .toList();
-    await _commit(_current.copyWith(
-      accounts: accounts,
-      transactions: transactions,
-    ));
+    await _commit(
+        _current.copyWith(
+          accounts: accounts,
+          transactions: transactions,
+          debts: [
+            for (final debt in _current.debts)
+              if (cardPaymentTotals.containsKey(debt.id))
+                debt.copyWith(
+                    remaining: debt.remaining + cardPaymentTotals[debt.id]!)
+              else
+                debt,
+          ],
+        ),
+        cardChange: cardPaymentTotals.isNotEmpty);
   }
 
   // ---------------------------------------------------------------------------
@@ -648,6 +683,32 @@ class AppController extends AsyncNotifier<AppState> {
     DateTime? date,
   }) async {
     final oldTx = _current.transactions.firstWhere((t) => t.id == id);
+    final linkedCard = _current.debts
+        .where((debt) =>
+            debt.id == oldTx.linkedDebtId && debt.cardSettings != null)
+        .firstOrNull;
+    if (linkedCard != null &&
+        (type != TxType.expense ||
+            !amount.isFinite ||
+            amount <= 0 ||
+            amount > linkedCard.remaining + oldTx.amount ||
+            (date != null && !_isPostedCardDate(date)))) {
+      return 'Jumlah atau tanggal pembayaran kartu tidak valid.';
+    }
+    final target = oldTx.cardInstallment;
+    if (linkedCard != null && target != null) {
+      final purchase = _targetInstallment(linkedCard.id, target);
+      final otherPayments = _current
+          .paymentsFor(linkedCard.id)
+          .where((tx) => tx.id != id && tx.cardInstallment == target)
+          .fold(0.0, (sum, tx) => sum + tx.amount);
+      if (purchase == null ||
+          amount + otherPayments > purchase.chargeAt(target.index) + 0.000001 ||
+          DateUtils.dateOnly(date ?? oldTx.date)
+              .isBefore(DateUtils.dateOnly(purchase.bookedOn))) {
+        return 'Jumlah atau tanggal pembayaran cicilan tidak valid.';
+      }
+    }
 
     // --- 1. Revert old transaction ---
     final removeIds = <String>{id};
@@ -699,6 +760,7 @@ class AppController extends AsyncNotifier<AppState> {
       note: note,
       date: when,
       linkedDebtId: oldTx.linkedDebtId,
+      cardInstallment: oldTx.cardInstallment,
       linkedReceivableId: oldTx.linkedReceivableId,
       balanceApplied: oldTx.balanceApplied,
       statementImportKey: oldTx.statementImportKey,
@@ -743,12 +805,14 @@ class AppController extends AsyncNotifier<AppState> {
     final allTxns = [...newTxns, ...remainingTxns]
       ..sort((a, b) => b.date.compareTo(a.date));
 
-    await _commit(_current.copyWith(
-      transactions: allTxns,
-      accounts: accounts,
-      debts: debts,
-      receivables: receivables,
-    ));
+    await _commit(
+        _current.copyWith(
+          transactions: allTxns,
+          accounts: accounts,
+          debts: debts,
+          receivables: receivables,
+        ),
+        cardChange: linkedCard != null);
     return null;
   }
 
@@ -758,6 +822,8 @@ class AppController extends AsyncNotifier<AppState> {
   /// punya biaya admin, transaksi admin tertaut ikut terhapus (cascade).
   Future<void> deleteTransaction(String id) async {
     final tx = _current.transactions.firstWhere((t) => t.id == id);
+    final linkedToCard = _current.debts
+        .any((debt) => debt.id == tx.linkedDebtId && debt.cardSettings != null);
 
     // Kumpulkan transaksi yang akan dihapus: transaksi ini + biaya admin
     // tertaut (jika transfer). Biaya admin tak bisa berdiri sendiri.
@@ -795,12 +861,14 @@ class AppController extends AsyncNotifier<AppState> {
       accounts = _applyTx(accounts, t, reverse: true);
     }
 
-    await _commit(_current.copyWith(
-      transactions: transactions,
-      accounts: accounts,
-      debts: debts,
-      receivables: receivables,
-    ));
+    await _commit(
+        _current.copyWith(
+          transactions: transactions,
+          accounts: accounts,
+          debts: debts,
+          receivables: receivables,
+        ),
+        cardChange: linkedToCard);
   }
 
   // ---------------------------------------------------------------------------
@@ -814,7 +882,9 @@ class AppController extends AsyncNotifier<AppState> {
     required double buyPrice,
     required double currentPrice,
     String ticker = '',
+    DepositTerms? deposit,
   }) async {
+    _validateDeposit(type, quantity, buyPrice, deposit);
     final inv = Investment(
       id: _uuid.v4(),
       name: name,
@@ -823,6 +893,7 @@ class AppController extends AsyncNotifier<AppState> {
       buyPrice: buyPrice,
       currentPrice: currentPrice,
       ticker: ticker,
+      deposit: deposit,
       updatedAt: DateTime.now(),
     );
     await _commit(_current.copyWith(
@@ -831,10 +902,23 @@ class AppController extends AsyncNotifier<AppState> {
   }
 
   Future<void> updateInvestment(Investment investment) async {
+    _validateDeposit(investment.type, investment.quantity, investment.buyPrice,
+        investment.deposit);
     final investments = _current.investments
         .map((i) => i.id == investment.id ? investment : i)
         .toList();
     await _commit(_current.copyWith(investments: investments));
+  }
+
+  void _validateDeposit(InvestmentType type, double quantity, double principal,
+      DepositTerms? terms) {
+    if (type == InvestmentType.deposit &&
+        (terms?.isValid != true ||
+            quantity != 1 ||
+            !principal.isFinite ||
+            principal <= 0)) {
+      throw ArgumentError('Periksa pokok, bunga, pajak, dan tanggal deposito.');
+    }
   }
 
   /// Perbarui harga sekarang sebuah investasi dari sumber online.
@@ -1069,14 +1153,45 @@ class AppController extends AsyncNotifier<AppState> {
   }
 
   Future<void> updateDebt(Debt debt) async {
+    if (_managedCard(debt.id) != null) {
+      throw StateError('Ubah kartu melalui tab Kartu Kredit.');
+    }
     final debts =
         _current.debts.map((d) => d.id == debt.id ? debt : d).toList();
     await _commit(_current.copyWith(debts: debts));
   }
 
   Future<void> deleteDebt(String id) async {
+    final cardChange = _managedCard(id) != null;
+    if (cardChange && _current.hasCreditCardHistory(id)) {
+      throw StateError('Kartu masih memiliki riwayat transaksi.');
+    }
     final debts = _current.debts.where((d) => d.id != id).toList();
-    await _commit(_current.copyWith(debts: debts));
+    await _commit(_current.copyWith(debts: debts), cardChange: cardChange);
+  }
+
+  Future<bool> deleteCreditCardGroup(Debt confirmedGroup) async {
+    final id = confirmedGroup.id;
+    if (!identical(_managedCard(id), confirmedGroup)) return false;
+
+    final current = _current;
+    final next = current.copyWith(
+      debts: current.debts.where((debt) => debt.id != id).toList(),
+      cardPurchases: current.cardPurchases
+          .where((purchase) => purchase.cardId != id)
+          .toList(),
+      transactions: [
+        for (final transaction in current.transactions)
+          if (transaction.linkedDebtId == id)
+            transaction.copyWith(clearLinkedDebtId: true)
+          else
+            transaction,
+      ],
+    );
+    final storage = _storage;
+    if (storage is FirestoreStorage) storage.validateAtomicSave(next);
+    await _commit(next, cardChange: true);
+    return true;
   }
 
   /// Bayar utang dari sebuah rekening.
@@ -1089,12 +1204,19 @@ class AppController extends AsyncNotifier<AppState> {
     required String accountId,
     required double amount,
     DateTime? date,
+    CardInstallmentTarget? installment,
   }) async {
-    if (amount <= 0) return 'Masukkan jumlah pembayaran yang valid.';
+    if (!amount.isFinite || amount <= 0) {
+      return 'Masukkan jumlah pembayaran yang valid.';
+    }
 
     final debtMatch = _current.debts.where((d) => d.id == debtId);
     if (debtMatch.isEmpty) return 'Utang tidak ditemukan.';
     final debt = debtMatch.first;
+    final booked = date ?? DateTime.now();
+    if (debt.cardSettings != null && date != null && !_isPostedCardDate(date)) {
+      return 'Tanggal pembayaran belum terjadi.';
+    }
 
     final accMatch = _current.accounts.where((a) => a.id == accountId);
     if (accMatch.isEmpty) return 'Rekening tidak ditemukan.';
@@ -1102,6 +1224,23 @@ class AppController extends AsyncNotifier<AppState> {
 
     if (amount > debt.remaining) {
       return 'Jumlah melebihi sisa utang (${Fmt.rupiah(debt.remaining)}).';
+    }
+    if (installment != null) {
+      final settings = debt.cardSettings;
+      final purchase = _targetInstallment(debtId, installment);
+      if (settings == null ||
+          purchase == null ||
+          DateUtils.dateOnly(booked)
+              .isBefore(DateUtils.dateOnly(purchase.bookedOn))) {
+        return 'Cicilan tidak ditemukan atau tanggal pembayaran tidak valid.';
+      }
+      final billing = CardBilling(
+          settings, _current.purchasesFor(debtId), debt.remaining,
+          payments: _current.paymentsFor(debtId));
+      final remaining = billing.unpaidInstallment(purchase, installment.index);
+      if (amount > remaining + 0.000001) {
+        return 'Jumlah melebihi sisa cicilan ini (${Fmt.rupiah(remaining)}).';
+      }
     }
     if (amount > account.balance) {
       return 'Saldo ${account.name} tidak cukup. '
@@ -1116,7 +1255,8 @@ class AppController extends AsyncNotifier<AppState> {
       category: 'Bayar Utang',
       note: debt.name,
       linkedDebtId: debtId,
-      date: date ?? DateTime.now(),
+      cardInstallment: installment,
+      date: booked,
     );
 
     final debts = _current.debts
@@ -1124,13 +1264,324 @@ class AppController extends AsyncNotifier<AppState> {
             d.id == debtId ? d.copyWith(remaining: d.remaining - amount) : d)
         .toList();
 
-    await _commit(_current.copyWith(
-      transactions: [tx, ..._current.transactions],
-      accounts: _applyTx(_current.accounts, tx),
-      debts: debts,
-    ));
+    await _commit(
+        _current.copyWith(
+          transactions: [tx, ..._current.transactions],
+          accounts: _applyTx(_current.accounts, tx),
+          debts: debts,
+        ),
+        cardChange: debt.cardSettings != null);
     return null;
   }
+
+  Debt? _managedCard(String id) => _current.debts
+      .where((debt) => debt.id == id && debt.cardSettings != null)
+      .firstOrNull;
+
+  CardPurchase? _targetInstallment(
+          String cardId, CardInstallmentTarget target) =>
+      _current.purchasesFor(cardId).firstWhereOrNull((purchase) =>
+          purchase.id == target.purchaseId &&
+          purchase.isInstallment &&
+          target.index >= 0 &&
+          target.index < purchase.installments);
+
+  bool _isPostedCardDate(DateTime date) {
+    final now = DateTime.now();
+    return date.year >= 1900 &&
+        date.isBefore(DateTime(now.year, now.month, now.day + 1));
+  }
+
+  Future<String?> configureCreditCard({
+    String? id,
+    required String name,
+    required double limit,
+    required int closingDay,
+    required int dueDay,
+    double openingBalance = 0,
+    DateTime? openingDueMonth,
+    CardIdentity? firstCard,
+  }) async {
+    final existing = _current.debts.where((debt) => debt.id == id).firstOrNull;
+    if (id != null && existing?.type != DebtType.creditCard) {
+      return 'Kartu kredit tidak ditemukan.';
+    }
+    if (name.trim().isEmpty ||
+        name.trim().length > 100 ||
+        !limit.isFinite ||
+        limit <= 0 ||
+        closingDay < 1 ||
+        closingDay > 31 ||
+        dueDay < 1 ||
+        dueDay > 31 ||
+        !openingBalance.isFinite ||
+        openingBalance < 0) {
+      return 'Periksa limit, saldo awal, dan jadwal kartu.';
+    }
+    final previous = existing?.cardSettings;
+    if (firstCard != null &&
+        (existing != null || !_validCardIdentity(firstCard))) {
+      return 'Periksa nama dan empat digit terakhir kartu.';
+    }
+    final balance = existing?.remaining ?? openingBalance;
+    final now = DateTime.now();
+    final card = (existing ??
+            Debt(
+              id: _uuid.v4(),
+              name: name.trim(),
+              type: DebtType.creditCard,
+              remaining: balance,
+              createdAt: now,
+            ))
+        .copyWith(
+      name: name.trim(),
+      monthlyPayment: 0,
+      clearDueDate: true,
+      cardSettings: CreditCardSettings(
+        limit: limit,
+        closingDay: closingDay,
+        dueDay: dueDay,
+        openingBalance: previous?.openingBalance ?? balance,
+        openingMonth: previous?.openingMonth ??
+            billingMonth(existing?.dueDate ?? openingDueMonth ?? now),
+        cards: firstCard == null
+            ? previous?.cards ?? const []
+            : List.unmodifiable(
+                [PhysicalCreditCard(_uuid.v4(), _trimCardIdentity(firstCard))]),
+      ),
+    );
+    await _saveCard(card);
+    return null;
+  }
+
+  Future<String?> saveCardPurchase({
+    required String cardId,
+    String? physicalCardId,
+    CardPurchase? original,
+    required String merchant,
+    required int amount,
+    required DateTime date,
+    DateTime? postingDate,
+    CardInstallmentPlan? plan,
+  }) async {
+    final card = _managedCard(cardId);
+    if (card == null) return 'Kartu kredit tidak ditemukan.';
+    final cards = card.cardSettings!.cards;
+    final assignedId = physicalCardId ?? original?.physicalCardId;
+    if ((assignedId != null && !cards.any((item) => item.id == assignedId)) ||
+        (assignedId == null && original == null && cards.isNotEmpty)) {
+      return 'Pilih kartu dari grup limit ini.';
+    }
+    final booked =
+        DateUtils.dateOnly(postingDate ?? original?.postingDate ?? date);
+    if (merchant.trim().isEmpty ||
+        merchant.trim().length > 140 ||
+        amount < 1 ||
+        amount > 1000000000000 ||
+        !_isPostedCardDate(date) ||
+        !_isPostedCardDate(booked) ||
+        booked.isBefore(DateUtils.dateOnly(date))) {
+      return 'Periksa nama, nominal, dan tanggal transaksi.';
+    }
+    final sameBooking =
+        original != null && DateUtils.isSameDay(original.bookedOn, booked);
+    if (original != null) {
+      if (plan != null) return 'Ubah jadwal melalui menu atur cicilan.';
+      final error = _canChangePurchase(card, original,
+          checkPayment: original.principal != amount ||
+              original.date != date ||
+              !sameBooking);
+      if (error != null) return error;
+    }
+    final regularBill = sameBooking
+        ? original.regularBill
+        : card.cardSettings!.firstBillFor(booked);
+    final installments = plan?.count ?? original?.installments ?? 1;
+    final paidBeforeTracking =
+        plan?.paidBeforeTracking ?? original?.paidBeforeTracking ?? 0;
+    final fee = plan?.fee ?? original?.fee ?? 0;
+    final isInstallment = installments + paidBeforeTracking > 1;
+    final firstBill = isInstallment
+        ? billingMonth(plan?.firstBill ?? original!.firstBill)
+        : regularBill;
+    final purchase = CardPurchase(
+      id: original?.id ?? _uuid.v4(),
+      cardId: card.id,
+      merchant: merchant.trim(),
+      principal: amount,
+      date: date,
+      postingDate: DateUtils.isSameDay(booked, date) ? null : booked,
+      physicalCardId: assignedId,
+      firstBill: firstBill,
+      regularBill: regularBill,
+      installments: installments,
+      paidBeforeTracking: paidBeforeTracking,
+      fee: fee,
+      installmentAmount: plan?.installmentAmount ?? original?.installmentAmount,
+    );
+    if (!purchase.hasValidInstallments ||
+        (plan != null && !isInstallment) ||
+        (isInstallment &&
+            !sameBooking &&
+            (firstBill.isBefore(regularBill) ||
+                monthsBetween(regularBill, firstBill) > 60))) {
+      return 'Periksa tenor, nominal, biaya, dan bulan cicilan pertama.';
+    }
+    await _replacePurchase(card, original, purchase);
+    return null;
+  }
+
+  bool _validCardIdentity(CardIdentity identity) =>
+      identity.name.trim().isNotEmpty &&
+      identity.name.trim().length <= 100 &&
+      (identity.lastFour.isEmpty ||
+          RegExp(r'^[0-9]{4}$').hasMatch(identity.lastFour));
+
+  CardIdentity _trimCardIdentity(CardIdentity identity) => (
+        name: identity.name.trim(),
+        design: identity.design,
+        lastFour: identity.lastFour
+      );
+
+  Future<String?> savePhysicalCard(String groupId, CardIdentity identity,
+      {String? id}) async {
+    final group = _managedCard(groupId);
+    if (group == null) return 'Grup limit tidak ditemukan.';
+    if (!_validCardIdentity(identity)) {
+      return 'Periksa nama dan empat digit terakhir kartu.';
+    }
+    final settings = group.cardSettings!;
+    final index = id == null
+        ? settings.cards.length
+        : settings.cards.indexWhere((card) => card.id == id);
+    if (index < 0) return 'Kartu tidak ditemukan.';
+    final cards = [...settings.cards];
+    final card =
+        PhysicalCreditCard(id ?? _uuid.v4(), _trimCardIdentity(identity));
+    if (id == null) {
+      cards.add(card);
+    } else {
+      cards[index] = card;
+    }
+    await _saveCard(group.copyWith(cardSettings: settings.withCards(cards)));
+    return null;
+  }
+
+  Future<String?> removePhysicalCard(String groupId, String id) async {
+    final group = _managedCard(groupId);
+    if (group == null) return 'Grup limit tidak ditemukan.';
+    final settings = group.cardSettings!;
+    if (_current
+        .purchasesFor(groupId)
+        .any((purchase) => purchase.physicalCardId == id)) {
+      return 'Pindahkan transaksi ke kartu lain dalam grup ini sebelum menghapus kartu.';
+    }
+    await _saveCard(group.copyWith(
+        cardSettings: settings.withCards(
+            settings.cards.where((card) => card.id != id).toList())));
+    return null;
+  }
+
+  Future<String?> assignPurchaseCard(
+      CardPurchase purchase, String physicalCardId) async {
+    final group = _managedCard(purchase.cardId);
+    if (group == null ||
+        !group.cardSettings!.cards.any((card) => card.id == physicalCardId)) {
+      return 'Pilih kartu dari grup limit ini.';
+    }
+    final current = _current
+        .purchasesFor(group.id)
+        .where((row) => row.id == purchase.id)
+        .firstOrNull;
+    if (!identical(current, purchase)) {
+      return 'Transaksi sudah berubah. Buka kembali.';
+    }
+    await _replacePurchase(
+        group, purchase, purchase.withPhysicalCard(physicalCardId));
+    return null;
+  }
+
+  Future<String?> setCardInstallments(
+    CardPurchase purchase, {
+    required int count,
+    required int fee,
+    required DateTime firstBill,
+    int? installmentAmount,
+    int paidBeforeTracking = 0,
+  }) async {
+    final card = _managedCard(purchase.cardId);
+    if (card == null) return 'Kartu kredit tidak ditemukan.';
+    final error = _canChangePurchase(card, purchase);
+    if (error != null) return error;
+    final bill = billingMonth(firstBill);
+    final regularBill = purchase.regularBill;
+    final updated = purchase.withInstallments(
+      count: count,
+      fee: fee,
+      firstBill: count == 1 && paidBeforeTracking == 0 ? regularBill : bill,
+      installmentAmount: installmentAmount,
+      paidBeforeTracking: paidBeforeTracking,
+    );
+    if (!updated.hasValidInstallments ||
+        (updated.isInstallment &&
+            bill != purchase.firstBill &&
+            (bill.isBefore(regularBill) ||
+                monthsBetween(regularBill, bill) > 60))) {
+      return 'Periksa tenor, nominal, biaya, dan bulan cicilan pertama.';
+    }
+    await _replacePurchase(card, purchase, updated);
+    return null;
+  }
+
+  Future<String?> deleteCardPurchase(CardPurchase purchase) async {
+    final card = _managedCard(purchase.cardId);
+    if (card == null) return 'Kartu kredit tidak ditemukan.';
+    final error = _canChangePurchase(card, purchase);
+    if (error != null) return error;
+    await _replacePurchase(card, purchase, null);
+    return null;
+  }
+
+  String? _canChangePurchase(Debt card, CardPurchase purchase,
+      {bool checkPayment = true}) {
+    final purchases = _current.purchasesFor(card.id);
+    final current = purchases.where((row) => row.id == purchase.id).firstOrNull;
+    if (!identical(current, purchase)) {
+      return 'Transaksi sudah berubah. Tutup dan buka kembali.';
+    }
+    if (checkPayment) {
+      final billing = CardBilling(card.cardSettings!, purchases, card.remaining,
+          payments: _current.paymentsFor(card.id));
+      if (!billing.isFullyUnpaid(purchase)) {
+        return 'Transaksi sudah dibayar sebagian atau penuh.';
+      }
+    }
+    return null;
+  }
+
+  Future<void> _replacePurchase(
+      Debt card, CardPurchase? old, CardPurchase? next) {
+    return _saveCard(
+      card.copyWith(
+          remaining: card.remaining + ((next?.total ?? 0) - (old?.total ?? 0))),
+      purchases: [
+        for (final row in _current.cardPurchases)
+          if (row.id != old?.id) row,
+        if (next != null) next,
+      ],
+    );
+  }
+
+  Future<void> _saveCard(Debt card, {List<CardPurchase>? purchases}) => _commit(
+      _current.copyWith(
+        debts: [
+          for (final debt in _current.debts)
+            if (debt.id == card.id) card else debt,
+          if (!_current.debts.any((debt) => debt.id == card.id)) card,
+        ],
+        cardPurchases: purchases,
+      ),
+      cardChange: true);
 
   // ---------------------------------------------------------------------------
   // Piutang (uang yang dipinjam orang lain ke kita)

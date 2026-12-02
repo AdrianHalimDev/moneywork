@@ -38,10 +38,11 @@ Future<void> importBankStatement(
   )));
 }
 
-void showReceiptScanOptions(BuildContext context) {
+Future<void> showReceiptScanOptions(BuildContext context) async {
   final l10n = AppLocalizations.of(context)!;
-  showModalBottomSheet<void>(
+  final source = await showModalBottomSheet<ImageSource>(
     context: context,
+    useRootNavigator: true,
     showDragHandle: true,
     builder: (sheetContext) => SafeArea(
         child: Column(
@@ -59,13 +60,13 @@ void showReceiptScanOptions(BuildContext context) {
             leading: Icon(entry.$2),
             title: Text(entry.$3),
             onTap: () {
-              Navigator.pop(sheetContext);
-              _processImage(context, entry.$1);
+              Navigator.pop(sheetContext, entry.$1);
             },
           ),
       ],
     )),
   );
+  if (source != null && context.mounted) await _processImage(context, source);
 }
 
 Future<void> _processImage(BuildContext context, ImageSource source) async {

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shortcut plugin resolves these resources by name at runtime. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/quick_expense,@drawable/quick_income,@drawable/quick_scan,@drawable/quick_splitbill" />

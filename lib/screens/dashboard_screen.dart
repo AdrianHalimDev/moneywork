@@ -14,6 +14,7 @@ import '../models/wishlist_item.dart';
 import '../services/reminders.dart';
 import '../services/report.dart';
 import '../widgets/responsive_layout.dart';
+import '../widgets/institution_logo.dart';
 import '../widgets/sync_indicator.dart';
 import 'accounts_screen.dart';
 import 'finance_tools_screen.dart';
@@ -465,8 +466,8 @@ class _DashboardAccounts extends ConsumerWidget {
           ListTile(
             key: ValueKey('dashboard-account-${account.id}'),
             contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-            leading: Icon(account.type.icon,
-                size: 22, color: Theme.of(context).colorScheme.primary),
+            leading: InstitutionLogo(Institution.forAccount(account),
+                fallback: account.type.icon, size: 22),
             title: Text(account.name),
             subtitle: Text(formatVisibleMoney(ref, account.balance)),
             trailing: const Icon(Icons.chevron_right, size: 20),

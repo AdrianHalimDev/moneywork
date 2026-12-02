@@ -2137,4 +2137,358 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get focusAccountBalanceChanged =>
       'The account balance changed while this form was open. Reopen the form before changing its balance.';
+
+  @override
+  String get quickActionExpense => 'Add expense';
+
+  @override
+  String get quickActionIncome => 'Add income';
+
+  @override
+  String get institutionLogo => 'Bank or wallet logo';
+
+  @override
+  String get institutionAuto => 'Detect from name';
+
+  @override
+  String get institutionGeneric => 'Default icon';
+
+  @override
+  String get creditCards => 'Credit Cards';
+
+  @override
+  String get creditAdd => 'Add card';
+
+  @override
+  String get creditEmpty =>
+      'Add a card to record purchases and see your bill estimate.';
+
+  @override
+  String get creditSetup => 'Set up card';
+
+  @override
+  String get creditSetupHint =>
+      'The existing outstanding balance becomes the card’s opening balance.';
+
+  @override
+  String get creditName => 'Card name';
+
+  @override
+  String get creditLimit => 'Credit limit';
+
+  @override
+  String get creditAvailable => 'Available credit';
+
+  @override
+  String get creditOutstanding => 'Total outstanding';
+
+  @override
+  String get creditClosingDay => 'Statement closing day (1–31)';
+
+  @override
+  String get creditDueDay => 'Payment due day (1–31)';
+
+  @override
+  String get creditOpening => 'Opening balance';
+
+  @override
+  String get creditSettingsHint =>
+      'When the due day is on or before the closing day, payment is due the following month.';
+
+  @override
+  String get creditEstimate => 'Estimated amount due';
+
+  @override
+  String get creditCycle => 'Statement breakdown';
+
+  @override
+  String get creditCarryover => 'Unpaid from prior months';
+
+  @override
+  String get creditClosing => 'Closes';
+
+  @override
+  String get creditDue => 'Due';
+
+  @override
+  String get creditNoLines => 'No statement items this month.';
+
+  @override
+  String get creditPurchase => 'Record purchase';
+
+  @override
+  String get creditPurchaseEdit => 'Edit purchase';
+
+  @override
+  String get creditPurchaseActions => 'Manage purchase';
+
+  @override
+  String get creditMerchant => 'Merchant or description';
+
+  @override
+  String get creditPurchaseDate => 'Purchase date';
+
+  @override
+  String get creditHistory => 'Purchase history';
+
+  @override
+  String get creditNoPurchases =>
+      'No purchases or installments for this billing month.';
+
+  @override
+  String get creditInstallmentRemaining => 'Remaining on this installment';
+
+  @override
+  String get creditPayments => 'Recorded payments';
+
+  @override
+  String get creditPaymentActions => 'Manage payment';
+
+  @override
+  String get creditPaymentEdit => 'Edit payment';
+
+  @override
+  String get creditPaymentDelete => 'Delete this payment record?';
+
+  @override
+  String get creditPaymentDeleteHint =>
+      'The account balance and outstanding bill will be adjusted.';
+
+  @override
+  String get creditRecordPayment => 'Record payment';
+
+  @override
+  String get creditConvert => 'Convert to installments';
+
+  @override
+  String get creditEditPlan => 'Edit installments';
+
+  @override
+  String get creditPlanMonths => 'Term in months (2–60)';
+
+  @override
+  String get creditPlanFee => 'Total fees and interest';
+
+  @override
+  String get creditFirstBill => 'First billing month';
+
+  @override
+  String get creditPlanHint =>
+      'Enter the term and total fees approved by your bank. MoneyWork records the schedule.';
+
+  @override
+  String get creditInstallment => 'Installment';
+
+  @override
+  String get creditResetPlan => 'Remove installment schedule';
+
+  @override
+  String get creditPartPaid => 'Partly or fully paid';
+
+  @override
+  String get creditPaidEditHint =>
+      'After a payment, you can still edit the description and the card used.';
+
+  @override
+  String get creditDeletePurchase => 'Delete this purchase?';
+
+  @override
+  String get creditDeletePurchaseHint =>
+      'This purchase and any installment schedule will be deleted. The bill and available credit will be recalculated.';
+
+  @override
+  String get creditHistoryChanged =>
+      'The transaction has changed. Reopen it to see the latest details.';
+
+  @override
+  String get creditDeleteCard => 'Delete this card?';
+
+  @override
+  String get creditSaveError => 'Card changes could not be saved. Try again.';
+
+  @override
+  String get creditPreviousMonth => 'Previous month';
+
+  @override
+  String get creditNextMonth => 'Next month';
+
+  @override
+  String get creditThisMonth => 'This month';
+
+  @override
+  String get creditNewGroup => 'Create a limit group';
+
+  @override
+  String get creditGroup => 'Limit group';
+
+  @override
+  String get creditGroupEdit => 'Edit limit group';
+
+  @override
+  String get creditGroupName => 'Group name, e.g. BCA';
+
+  @override
+  String get creditGroupHint =>
+      'Choose the same group for cards that share a limit and a bill.';
+
+  @override
+  String get creditSharedLimit => 'Shared limit';
+
+  @override
+  String get creditSharedAvailable => 'Shared available credit';
+
+  @override
+  String get creditGroupDetails => 'View group bill';
+
+  @override
+  String get creditNoGroupCards =>
+      'Add a physical card to keep its purchase history separate.';
+
+  @override
+  String get creditEditPhysical => 'Edit card';
+
+  @override
+  String get creditCardDesign => 'Card design';
+
+  @override
+  String get creditCardSlate => 'Dark slate';
+
+  @override
+  String get creditCardEmerald => 'Green';
+
+  @override
+  String get creditLastFour => 'Last four digits (optional)';
+
+  @override
+  String get creditChoosePhysical => 'Card used';
+
+  @override
+  String get creditAssignPhysical => 'Assign or change card';
+
+  @override
+  String get creditUnassigned => 'Card unassigned';
+
+  @override
+  String get creditCardOutstanding => 'Outstanding on this card';
+
+  @override
+  String get creditDeleteGroup => 'Delete this limit group?';
+
+  @override
+  String get creditGroupDeleteAction => 'Delete limit group';
+
+  @override
+  String get creditGroupDeleteDescription =>
+      'All cards and the recorded opening balance in this group will also be deleted.';
+
+  @override
+  String get creditGroupDeleteHistoryHint =>
+      'Purchase history and installment schedules in this group will be deleted. Recorded payments will stay as expenses in their original accounts.';
+
+  @override
+  String get creditGroupDeleteOutstandingHint =>
+      'Any outstanding bill for this group will also be removed from MoneyWork.';
+
+  @override
+  String get creditCardSearch => 'Search by bank or card name';
+
+  @override
+  String get creditCardNoResults => 'No card designs found.';
+
+  @override
+  String get depositType => 'Time deposit';
+
+  @override
+  String get depositPrincipal => 'Deposit principal';
+
+  @override
+  String get depositRate => 'Annual interest rate';
+
+  @override
+  String get depositTaxRate => 'Interest tax rate';
+
+  @override
+  String get depositStart => 'Placement date';
+
+  @override
+  String get depositMaturity => 'Maturity date';
+
+  @override
+  String get depositGross => 'Accrued gross interest';
+
+  @override
+  String get depositTax => 'Accrued interest tax';
+
+  @override
+  String get depositNet => 'Accrued net interest';
+
+  @override
+  String get depositPayout => 'Estimated maturity payout';
+
+  @override
+  String get depositValue => 'Estimated value today';
+
+  @override
+  String get depositTaxHint =>
+      'Adjust the tax rate to match the withholding applied by your bank.';
+
+  @override
+  String get depositEstimateHint =>
+      'Estimated simple interest uses calendar days ÷ 365, after tax. Accrual stops at maturity.';
+
+  @override
+  String get creditPayInFull => 'Pay in full when billed';
+
+  @override
+  String get creditPostingDate => 'Posting date';
+
+  @override
+  String get creditPaymentPostingDate => 'Payment posting date';
+
+  @override
+  String get creditMonthlyAmount => 'Amount per installment (optional)';
+
+  @override
+  String get creditPreviousStatement => 'Previous statement balance';
+
+  @override
+  String get creditCyclePayments => 'Payments in this statement cycle';
+
+  @override
+  String get creditCycleAdvancePayments => 'Of which for future installments';
+
+  @override
+  String get creditCycleCharges => 'New charges in this cycle';
+
+  @override
+  String get creditPrintedEstimate => 'Estimated statement balance at closing';
+
+  @override
+  String get creditFutureInstallments => 'Installments after closing';
+
+  @override
+  String get creditAvailableAtClose => 'Estimated available credit at closing';
+
+  @override
+  String get creditOpeningMonth => 'Opening balance due month';
+
+  @override
+  String get creditPayInstallment => 'Pay installment';
+
+  @override
+  String get creditPreviouslyPaid =>
+      'Installments paid before tracking (optional)';
+
+  @override
+  String get creditRemainingPlanAmount => 'Total remaining installment amount';
+
+  @override
+  String creditInstallmentNumber(int number, int total) {
+    return 'Installment $number/$total';
+  }
+
+  @override
+  String creditInstallmentsPaid(int paid, int total) {
+    return '$paid/$total installments paid';
+  }
 }

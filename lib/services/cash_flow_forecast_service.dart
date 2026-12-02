@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../data/app_state.dart';
+import '../models/credit_card.dart';
 import '../models/debt.dart';
 import '../models/transaction.dart';
 
@@ -181,6 +182,33 @@ class CashFlowForecastService {
     var overdueDebtCount = 0;
     for (final debt in state.debts) {
       if (debt.remaining <= 0) continue;
+      final card = debt.cardSettings;
+      if (card != null) {
+        final billing = CardBilling(
+            card, state.purchasesFor(debt.id), debt.remaining,
+            payments: state.paymentsFor(debt.id));
+        final startMonth = billingMonth(start);
+        if (billing.carriedInto(startMonth) > 0 ||
+            (card.dueDate(startMonth).isBefore(start) &&
+                billing.dueIn(startMonth) > 0)) {
+          overdueDebtCount++;
+        }
+        for (var month = startMonth;
+            !month.isAfter(end);
+            month = DateTime(month.year, month.month + 1)) {
+          final due = card.dueDate(month);
+          if (due.isBefore(start) || due.isAfter(end)) continue;
+          final amount =
+              billing.dueIn(month) - _plannedForDebt(events, debt, due);
+          if (amount <= 0) continue;
+          events.add(ForecastEvent(
+              date: due,
+              label: debt.name,
+              amount: amount,
+              kind: ForecastEventKind.debtDue));
+        }
+        continue;
+      }
       final dueDate = debt.dueDate;
       if (dueDate == null) {
         unscheduledDebtCount++;
@@ -195,15 +223,10 @@ class CashFlowForecastService {
 
       // A scheduled expense with the same debt name on the due date already
       // reduces the account balance in this estimate. Count only any gap.
-      final plannedForThisDebt = events
-          .where((event) =>
-              event.kind == ForecastEventKind.expense &&
-              _sameDate(event.date, due) &&
-              event.label.trim().toLowerCase() ==
-                  debt.name.trim().toLowerCase())
-          .fold<double>(0, (sum, event) => sum + event.amount);
-      final amount = math.max(0.0,
-          _outstandingDueAmount(debt, state.transactions) - plannedForThisDebt);
+      final amount = math.max(
+          0.0,
+          _outstandingDueAmount(debt, state.transactions) -
+              _plannedForDebt(events, debt, due));
       if (amount <= 0) continue;
       events.add(ForecastEvent(
         date: due,
@@ -284,6 +307,16 @@ class CashFlowForecastService {
     return math.max(0.0,
         math.min(debt.remaining, debt.monthlyPayment - alreadyPaidThisMonth));
   }
+
+  static double _plannedForDebt(
+          List<ForecastEvent> events, Debt debt, DateTime due) =>
+      events
+          .where((event) =>
+              event.kind == ForecastEventKind.expense &&
+              _sameDate(event.date, due) &&
+              event.label.trim().toLowerCase() ==
+                  debt.name.trim().toLowerCase())
+          .fold(0.0, (sum, event) => sum + event.amount);
 
   static bool _sameDate(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;

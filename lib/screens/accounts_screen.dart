@@ -16,7 +16,9 @@ import '../widgets/display_controls.dart';
 import '../widgets/sync_indicator.dart';
 import '../widgets/dialogs/transaction_editor.dart';
 import '../widgets/display_order_sheet.dart';
+import '../widgets/institution_logo.dart';
 import 'finance_tools_screen.dart';
+import 'credit_cards_screen.dart';
 
 /// Layar Akun: kelola rekening/dompet dan catat transaksi.
 class AccountsScreen extends ConsumerWidget {
@@ -31,6 +33,13 @@ class AccountsScreen extends ConsumerWidget {
         title: Text(l10n.navAccounts),
         actions: [
           const AmountVisibilityButton(),
+          IconButton(
+            tooltip: l10n.creditCards,
+            icon: const Icon(Icons.credit_card_outlined),
+            onPressed: () => Navigator.of(context, rootNavigator: true)
+                .push<void>(
+                    MaterialPageRoute(builder: (_) => const CreditCardsPage())),
+          ),
           TextButton.icon(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => const FinanceToolsScreen())),
@@ -371,8 +380,8 @@ class _AccountCard extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(account.type.icon,
-                    size: 20, color: theme.colorScheme.primary),
+                InstitutionLogo(Institution.forAccount(account),
+                    fallback: account.type.icon, size: 26),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(account.name,
@@ -626,6 +635,7 @@ class _AccountEditorState extends ConsumerState<_AccountEditor> {
   late final TextEditingController _balance;
   late final TextEditingController _number;
   late AccountType _type;
+  String _institution = '';
   bool _busy = false;
   String? _error;
   bool get _isEdit => widget.existing != null;
@@ -639,6 +649,13 @@ class _AccountEditorState extends ConsumerState<_AccountEditor> {
         TextEditingController(text: Fmt.groupInput(existing?.balance ?? 0));
     _number = TextEditingController(text: existing?.accountNumber ?? '');
     _type = existing?.type ?? AccountType.bank;
+    final savedBrand = existing?.institutionId;
+    if (savedBrand == 'none' ||
+        Institution.values.any((brand) =>
+            brand.name == savedBrand &&
+            brand.wallet == (_type == AccountType.ewallet))) {
+      _institution = savedBrand!;
+    }
   }
 
   @override
@@ -675,11 +692,21 @@ class _AccountEditorState extends ConsumerState<_AccountEditor> {
         return;
       }
       final nextType = _type == original.type ? live.type : _type;
+      final institution = nextType == AccountType.cash
+          ? null
+          : (_institution == (original.institutionId ?? '') &&
+                  nextType == original.type
+              ? live.institutionId
+              : _institution.isEmpty
+                  ? null
+                  : _institution);
       updated = live.copyWith(
         name:
             _name.text.trim() == original.name ? live.name : _name.text.trim(),
         type: nextType,
         balance: balanceEdited ? balance : live.balance,
+        institutionId: institution,
+        clearInstitution: institution == null,
         accountNumber: nextType == AccountType.cash
             ? ''
             : _number.text.trim() == original.accountNumber
@@ -700,6 +727,9 @@ class _AccountEditorState extends ConsumerState<_AccountEditor> {
         await controller.addAccount(
             name: _name.text.trim(),
             type: _type,
+            institutionId: _type == AccountType.cash || _institution.isEmpty
+                ? null
+                : _institution,
             initialBalance: balance,
             accountNumber:
                 _type == AccountType.cash ? '' : _number.text.trim());
@@ -815,9 +845,49 @@ class _AccountEditorState extends ConsumerState<_AccountEditor> {
                       ],
                       onChanged: _busy
                           ? null
-                          : (value) => setState(() => _type = value ?? _type),
+                          : (value) => setState(() {
+                                if (value == null || value == _type) return;
+                                if ((value == AccountType.ewallet) !=
+                                        (_type == AccountType.ewallet) ||
+                                    value == AccountType.cash) {
+                                  _institution = '';
+                                }
+                                _type = value;
+                              }),
                     ),
                     if (_type != AccountType.cash) ...[
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        key: ValueKey('account-institution-${_type.name}'),
+                        initialValue: _institution,
+                        isExpanded: true,
+                        decoration:
+                            InputDecoration(labelText: l10n.institutionLogo),
+                        items: [
+                          DropdownMenuItem(
+                              value: '', child: Text(l10n.institutionAuto)),
+                          DropdownMenuItem(
+                              value: 'none',
+                              child: Text(l10n.institutionGeneric)),
+                          for (final brand in Institution.values.where(
+                              (brand) =>
+                                  brand.wallet ==
+                                  (_type == AccountType.ewallet)))
+                            DropdownMenuItem(
+                              value: brand.name,
+                              child: Row(children: [
+                                InstitutionLogo(brand,
+                                    fallback: _type.icon, size: 24),
+                                const SizedBox(width: 8),
+                                Flexible(child: Text(brand.label)),
+                              ]),
+                            ),
+                        ],
+                        onChanged: _busy
+                            ? null
+                            : (value) =>
+                                setState(() => _institution = value ?? ''),
+                      ),
                       const SizedBox(height: 16),
                       TextFormField(
                         key: const ValueKey('account-editor-number'),
@@ -942,10 +1012,12 @@ Future<void> showTransactionDialog(
   double? prefilledAmount,
   Transaction? existing,
   String? initialAccountId,
+  TxType initialType = TxType.expense,
 }) =>
     showFocusTransactionEditor(context, ref, state,
         prefilledAmount: prefilledAmount,
         existing: existing,
+        initialType: initialType,
         initialAccountId: initialAccountId);
 
 Future<void> showAccountDetails(BuildContext context, String accountId) =>

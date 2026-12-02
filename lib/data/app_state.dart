@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/account.dart';
+import '../models/credit_card.dart';
 import '../models/debt.dart';
 import '../models/investment.dart';
 import '../models/receivable.dart';
@@ -20,6 +21,7 @@ class AppState {
     this.investments = const [],
     this.investmentOrder = const [],
     this.debts = const [],
+    this.cardPurchases = const [],
     this.receivables = const [],
     this.wishlist = const [],
     this.recurring = const [],
@@ -59,6 +61,17 @@ class AppState {
   }
 
   final List<Debt> debts;
+  final List<CardPurchase> cardPurchases;
+
+  Iterable<CardPurchase> purchasesFor(String cardId) =>
+      cardPurchases.where((purchase) => purchase.cardId == cardId);
+
+  Iterable<Transaction> paymentsFor(String cardId) =>
+      transactions.where((transaction) => transaction.linkedDebtId == cardId);
+
+  bool hasCreditCardHistory(String groupId) =>
+      purchasesFor(groupId).isNotEmpty || paymentsFor(groupId).isNotEmpty;
+
   final List<Receivable> receivables;
   final List<WishlistItem> wishlist;
   final List<RecurringTransaction> recurring;
@@ -103,6 +116,7 @@ class AppState {
     List<Investment>? investments,
     List<String>? investmentOrder,
     List<Debt>? debts,
+    List<CardPurchase>? cardPurchases,
     List<Receivable>? receivables,
     List<WishlistItem>? wishlist,
     List<RecurringTransaction>? recurring,
@@ -118,6 +132,7 @@ class AppState {
       investments: investments ?? this.investments,
       investmentOrder: investmentOrder ?? this.investmentOrder,
       debts: debts ?? this.debts,
+      cardPurchases: cardPurchases ?? this.cardPurchases,
       receivables: receivables ?? this.receivables,
       wishlist: wishlist ?? this.wishlist,
       recurring: recurring ?? this.recurring,
@@ -135,6 +150,7 @@ class AppState {
         'investments': investments.map((e) => e.toJson()).toList(),
         'investmentOrder': investmentOrder,
         'debts': debts.map((e) => e.toJson()).toList(),
+        'cardPurchases': cardPurchases.map((e) => e.toJson()).toList(),
         'receivables': receivables.map((e) => e.toJson()).toList(),
         'wishlist': wishlist.map((e) => e.toJson()).toList(),
         'recurring': recurring.map((e) => e.toJson()).toList(),
@@ -158,6 +174,7 @@ class AppState {
               .toList(growable: false) ??
           const [],
       debts: _parseList(json['debts'], Debt.fromJson),
+      cardPurchases: _parseList(json['cardPurchases'], CardPurchase.fromJson),
       receivables: _parseList(json['receivables'], Receivable.fromJson),
       wishlist: _parseList(json['wishlist'], WishlistItem.fromJson),
       recurring: _parseList(json['recurring'], RecurringTransaction.fromJson),

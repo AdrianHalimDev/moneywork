@@ -1,13 +1,43 @@
 {
-    "name": "moneywork",
-    "short_name": "moneywork",
+    "name": "MoneyWork",
+    "short_name": "MoneyWork",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#ffffff",
     "theme_color": "#1B7A4B",
-    "description": "A new Flutter project.",
+    "description": "Kelola rekening, aset, transaksi, dan split bill bersama MoneyWork.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
+    "shortcuts": [
+        {
+            "name": "Catat pengeluaran",
+            "short_name": "Pengeluaran",
+            "description": "Buka formulir pengeluaran baru",
+            "url": "./#/quick-action/expense",
+            "icons": [{"src": "icons/quick-expense.png", "sizes": "192x192", "type": "image/png"}]
+        },
+        {
+            "name": "Catat pemasukan",
+            "short_name": "Pemasukan",
+            "description": "Buka formulir pemasukan baru",
+            "url": "./#/quick-action/income",
+            "icons": [{"src": "icons/quick-income.png", "sizes": "192x192", "type": "image/png"}]
+        },
+        {
+            "name": "Scan struk",
+            "short_name": "Scan struk",
+            "description": "Pilih kamera atau galeri untuk membaca struk",
+            "url": "./#/quick-action/scan",
+            "icons": [{"src": "icons/quick-scan.png", "sizes": "192x192", "type": "image/png"}]
+        },
+        {
+            "name": "Split Bill",
+            "short_name": "Split Bill",
+            "description": "Buka pembagian tagihan",
+            "url": "./#/quick-action/split-bill",
+            "icons": [{"src": "icons/quick-splitbill.png", "sizes": "192x192", "type": "image/png"}]
+        }
+    ],
     "icons": [
         {
             "src": "icons/Icon-192.png",

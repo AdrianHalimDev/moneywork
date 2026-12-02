@@ -3993,6 +3993,672 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Saldo rekening berubah saat formulir terbuka. Tutup dan buka kembali formulir sebelum mengubah saldo.'**
   String get focusAccountBalanceChanged;
+
+  /// No description provided for @quickActionExpense.
+  ///
+  /// In id, this message translates to:
+  /// **'Catat pengeluaran'**
+  String get quickActionExpense;
+
+  /// No description provided for @quickActionIncome.
+  ///
+  /// In id, this message translates to:
+  /// **'Catat pemasukan'**
+  String get quickActionIncome;
+
+  /// No description provided for @institutionLogo.
+  ///
+  /// In id, this message translates to:
+  /// **'Logo bank atau e-wallet'**
+  String get institutionLogo;
+
+  /// No description provided for @institutionAuto.
+  ///
+  /// In id, this message translates to:
+  /// **'Otomatis dari nama'**
+  String get institutionAuto;
+
+  /// No description provided for @institutionGeneric.
+  ///
+  /// In id, this message translates to:
+  /// **'Ikon bawaan'**
+  String get institutionGeneric;
+
+  /// No description provided for @creditCards.
+  ///
+  /// In id, this message translates to:
+  /// **'Kartu Kredit'**
+  String get creditCards;
+
+  /// No description provided for @creditAdd.
+  ///
+  /// In id, this message translates to:
+  /// **'Tambah kartu'**
+  String get creditAdd;
+
+  /// No description provided for @creditEmpty.
+  ///
+  /// In id, this message translates to:
+  /// **'Tambahkan kartu untuk mencatat belanja dan melihat estimasi tagihan.'**
+  String get creditEmpty;
+
+  /// No description provided for @creditSetup.
+  ///
+  /// In id, this message translates to:
+  /// **'Atur kartu'**
+  String get creditSetup;
+
+  /// No description provided for @creditSetupHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa utang yang sudah tercatat menjadi saldo awal kartu.'**
+  String get creditSetupHint;
+
+  /// No description provided for @creditName.
+  ///
+  /// In id, this message translates to:
+  /// **'Nama kartu'**
+  String get creditName;
+
+  /// No description provided for @creditLimit.
+  ///
+  /// In id, this message translates to:
+  /// **'Limit kartu'**
+  String get creditLimit;
+
+  /// No description provided for @creditAvailable.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa limit'**
+  String get creditAvailable;
+
+  /// No description provided for @creditOutstanding.
+  ///
+  /// In id, this message translates to:
+  /// **'Total belum dibayar'**
+  String get creditOutstanding;
+
+  /// No description provided for @creditClosingDay.
+  ///
+  /// In id, this message translates to:
+  /// **'Tanggal cetak (1–31)'**
+  String get creditClosingDay;
+
+  /// No description provided for @creditDueDay.
+  ///
+  /// In id, this message translates to:
+  /// **'Tanggal jatuh tempo (1–31)'**
+  String get creditDueDay;
+
+  /// No description provided for @creditOpening.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa utang awal'**
+  String get creditOpening;
+
+  /// No description provided for @creditSettingsHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Jika tanggal jatuh tempo sama atau lebih awal dari tanggal cetak, tagihan jatuh tempo bulan berikutnya.'**
+  String get creditSettingsHint;
+
+  /// No description provided for @creditEstimate.
+  ///
+  /// In id, this message translates to:
+  /// **'Estimasi sisa tagihan'**
+  String get creditEstimate;
+
+  /// No description provided for @creditCycle.
+  ///
+  /// In id, this message translates to:
+  /// **'Rincian tagihan'**
+  String get creditCycle;
+
+  /// No description provided for @creditCarryover.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa bulan sebelumnya'**
+  String get creditCarryover;
+
+  /// No description provided for @creditClosing.
+  ///
+  /// In id, this message translates to:
+  /// **'Cetak'**
+  String get creditClosing;
+
+  /// No description provided for @creditDue.
+  ///
+  /// In id, this message translates to:
+  /// **'Jatuh tempo'**
+  String get creditDue;
+
+  /// No description provided for @creditNoLines.
+  ///
+  /// In id, this message translates to:
+  /// **'Belum ada rincian untuk bulan ini.'**
+  String get creditNoLines;
+
+  /// No description provided for @creditPurchase.
+  ///
+  /// In id, this message translates to:
+  /// **'Catat belanja'**
+  String get creditPurchase;
+
+  /// No description provided for @creditPurchaseEdit.
+  ///
+  /// In id, this message translates to:
+  /// **'Ubah belanja'**
+  String get creditPurchaseEdit;
+
+  /// No description provided for @creditPurchaseActions.
+  ///
+  /// In id, this message translates to:
+  /// **'Kelola belanja'**
+  String get creditPurchaseActions;
+
+  /// No description provided for @creditMerchant.
+  ///
+  /// In id, this message translates to:
+  /// **'Toko atau keterangan'**
+  String get creditMerchant;
+
+  /// No description provided for @creditPurchaseDate.
+  ///
+  /// In id, this message translates to:
+  /// **'Tanggal belanja'**
+  String get creditPurchaseDate;
+
+  /// No description provided for @creditHistory.
+  ///
+  /// In id, this message translates to:
+  /// **'Riwayat belanja'**
+  String get creditHistory;
+
+  /// No description provided for @creditNoPurchases.
+  ///
+  /// In id, this message translates to:
+  /// **'Belum ada belanja atau cicilan di bulan tagihan ini.'**
+  String get creditNoPurchases;
+
+  /// No description provided for @creditInstallmentRemaining.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa cicilan ini'**
+  String get creditInstallmentRemaining;
+
+  /// No description provided for @creditPayments.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembayaran tercatat'**
+  String get creditPayments;
+
+  /// No description provided for @creditPaymentActions.
+  ///
+  /// In id, this message translates to:
+  /// **'Kelola pembayaran'**
+  String get creditPaymentActions;
+
+  /// No description provided for @creditPaymentEdit.
+  ///
+  /// In id, this message translates to:
+  /// **'Ubah pembayaran'**
+  String get creditPaymentEdit;
+
+  /// No description provided for @creditPaymentDelete.
+  ///
+  /// In id, this message translates to:
+  /// **'Hapus catatan pembayaran?'**
+  String get creditPaymentDelete;
+
+  /// No description provided for @creditPaymentDeleteHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Saldo rekening dan sisa tagihan akan disesuaikan kembali.'**
+  String get creditPaymentDeleteHint;
+
+  /// No description provided for @creditRecordPayment.
+  ///
+  /// In id, this message translates to:
+  /// **'Catat pembayaran'**
+  String get creditRecordPayment;
+
+  /// No description provided for @creditConvert.
+  ///
+  /// In id, this message translates to:
+  /// **'Ubah jadi cicilan'**
+  String get creditConvert;
+
+  /// No description provided for @creditEditPlan.
+  ///
+  /// In id, this message translates to:
+  /// **'Atur cicilan'**
+  String get creditEditPlan;
+
+  /// No description provided for @creditPlanMonths.
+  ///
+  /// In id, this message translates to:
+  /// **'Tenor dalam bulan (2–60)'**
+  String get creditPlanMonths;
+
+  /// No description provided for @creditPlanFee.
+  ///
+  /// In id, this message translates to:
+  /// **'Total biaya dan bunga'**
+  String get creditPlanFee;
+
+  /// No description provided for @creditFirstBill.
+  ///
+  /// In id, this message translates to:
+  /// **'Bulan tagihan pertama'**
+  String get creditFirstBill;
+
+  /// No description provided for @creditPlanHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Masukkan tenor dan total biaya yang disetujui bank. MoneyWork mencatat jadwalnya.'**
+  String get creditPlanHint;
+
+  /// No description provided for @creditInstallment.
+  ///
+  /// In id, this message translates to:
+  /// **'Cicilan'**
+  String get creditInstallment;
+
+  /// No description provided for @creditResetPlan.
+  ///
+  /// In id, this message translates to:
+  /// **'Batalkan cicilan'**
+  String get creditResetPlan;
+
+  /// No description provided for @creditPartPaid.
+  ///
+  /// In id, this message translates to:
+  /// **'Sudah dibayar sebagian atau penuh'**
+  String get creditPartPaid;
+
+  /// No description provided for @creditPaidEditHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Setelah ada pembayaran, kamu masih bisa mengubah keterangan dan kartu yang dipakai.'**
+  String get creditPaidEditHint;
+
+  /// No description provided for @creditDeletePurchase.
+  ///
+  /// In id, this message translates to:
+  /// **'Hapus catatan belanja?'**
+  String get creditDeletePurchase;
+
+  /// No description provided for @creditDeletePurchaseHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Belanja ini beserta jadwal cicilannya jika ada akan dihapus. Tagihan dan sisa limit akan dihitung ulang.'**
+  String get creditDeletePurchaseHint;
+
+  /// No description provided for @creditHistoryChanged.
+  ///
+  /// In id, this message translates to:
+  /// **'Transaksi sudah berubah. Buka kembali untuk melihat data terbaru.'**
+  String get creditHistoryChanged;
+
+  /// No description provided for @creditDeleteCard.
+  ///
+  /// In id, this message translates to:
+  /// **'Hapus kartu ini?'**
+  String get creditDeleteCard;
+
+  /// No description provided for @creditSaveError.
+  ///
+  /// In id, this message translates to:
+  /// **'Perubahan kartu belum tersimpan. Coba lagi.'**
+  String get creditSaveError;
+
+  /// No description provided for @creditPreviousMonth.
+  ///
+  /// In id, this message translates to:
+  /// **'Bulan sebelumnya'**
+  String get creditPreviousMonth;
+
+  /// No description provided for @creditNextMonth.
+  ///
+  /// In id, this message translates to:
+  /// **'Bulan berikutnya'**
+  String get creditNextMonth;
+
+  /// No description provided for @creditThisMonth.
+  ///
+  /// In id, this message translates to:
+  /// **'Bulan ini'**
+  String get creditThisMonth;
+
+  /// No description provided for @creditNewGroup.
+  ///
+  /// In id, this message translates to:
+  /// **'Buat grup limit baru'**
+  String get creditNewGroup;
+
+  /// No description provided for @creditGroup.
+  ///
+  /// In id, this message translates to:
+  /// **'Grup limit'**
+  String get creditGroup;
+
+  /// No description provided for @creditGroupEdit.
+  ///
+  /// In id, this message translates to:
+  /// **'Atur grup limit'**
+  String get creditGroupEdit;
+
+  /// No description provided for @creditGroupName.
+  ///
+  /// In id, this message translates to:
+  /// **'Nama grup, misalnya BCA'**
+  String get creditGroupName;
+
+  /// No description provided for @creditGroupHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Pilih grup yang sama jika kartu berbagi limit dan tagihan.'**
+  String get creditGroupHint;
+
+  /// No description provided for @creditSharedLimit.
+  ///
+  /// In id, this message translates to:
+  /// **'Limit bersama'**
+  String get creditSharedLimit;
+
+  /// No description provided for @creditSharedAvailable.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa limit bersama'**
+  String get creditSharedAvailable;
+
+  /// No description provided for @creditGroupDetails.
+  ///
+  /// In id, this message translates to:
+  /// **'Lihat tagihan grup'**
+  String get creditGroupDetails;
+
+  /// No description provided for @creditNoGroupCards.
+  ///
+  /// In id, this message translates to:
+  /// **'Tambahkan kartu untuk memisahkan riwayat belanjanya per kartu.'**
+  String get creditNoGroupCards;
+
+  /// No description provided for @creditEditPhysical.
+  ///
+  /// In id, this message translates to:
+  /// **'Ubah kartu'**
+  String get creditEditPhysical;
+
+  /// No description provided for @creditCardDesign.
+  ///
+  /// In id, this message translates to:
+  /// **'Desain kartu'**
+  String get creditCardDesign;
+
+  /// No description provided for @creditCardSlate.
+  ///
+  /// In id, this message translates to:
+  /// **'Abu gelap'**
+  String get creditCardSlate;
+
+  /// No description provided for @creditCardEmerald.
+  ///
+  /// In id, this message translates to:
+  /// **'Hijau'**
+  String get creditCardEmerald;
+
+  /// No description provided for @creditLastFour.
+  ///
+  /// In id, this message translates to:
+  /// **'Empat digit terakhir (opsional)'**
+  String get creditLastFour;
+
+  /// No description provided for @creditChoosePhysical.
+  ///
+  /// In id, this message translates to:
+  /// **'Kartu yang dipakai'**
+  String get creditChoosePhysical;
+
+  /// No description provided for @creditAssignPhysical.
+  ///
+  /// In id, this message translates to:
+  /// **'Pilih atau ubah kartu'**
+  String get creditAssignPhysical;
+
+  /// No description provided for @creditUnassigned.
+  ///
+  /// In id, this message translates to:
+  /// **'Kartu belum dipilih'**
+  String get creditUnassigned;
+
+  /// No description provided for @creditCardOutstanding.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa belanja kartu ini'**
+  String get creditCardOutstanding;
+
+  /// No description provided for @creditDeleteGroup.
+  ///
+  /// In id, this message translates to:
+  /// **'Hapus grup limit ini?'**
+  String get creditDeleteGroup;
+
+  /// No description provided for @creditGroupDeleteAction.
+  ///
+  /// In id, this message translates to:
+  /// **'Hapus grup limit'**
+  String get creditGroupDeleteAction;
+
+  /// No description provided for @creditGroupDeleteDescription.
+  ///
+  /// In id, this message translates to:
+  /// **'Semua kartu dan saldo awal yang tercatat di grup ini ikut dihapus.'**
+  String get creditGroupDeleteDescription;
+
+  /// No description provided for @creditGroupDeleteHistoryHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Riwayat belanja dan cicilan di grup ini akan dihapus. Pembayaran yang tercatat tetap ada sebagai pengeluaran di rekening asal.'**
+  String get creditGroupDeleteHistoryHint;
+
+  /// No description provided for @creditGroupDeleteOutstandingHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa tagihan grup ini juga akan dihapus dari MoneyWork.'**
+  String get creditGroupDeleteOutstandingHint;
+
+  /// No description provided for @creditCardSearch.
+  ///
+  /// In id, this message translates to:
+  /// **'Cari bank atau nama kartu'**
+  String get creditCardSearch;
+
+  /// No description provided for @creditCardNoResults.
+  ///
+  /// In id, this message translates to:
+  /// **'Desain kartu tidak ditemukan.'**
+  String get creditCardNoResults;
+
+  /// No description provided for @depositType.
+  ///
+  /// In id, this message translates to:
+  /// **'Deposito'**
+  String get depositType;
+
+  /// No description provided for @depositPrincipal.
+  ///
+  /// In id, this message translates to:
+  /// **'Pokok deposito'**
+  String get depositPrincipal;
+
+  /// No description provided for @depositRate.
+  ///
+  /// In id, this message translates to:
+  /// **'Bunga per tahun'**
+  String get depositRate;
+
+  /// No description provided for @depositTaxRate.
+  ///
+  /// In id, this message translates to:
+  /// **'Tarif pajak bunga'**
+  String get depositTaxRate;
+
+  /// No description provided for @depositStart.
+  ///
+  /// In id, this message translates to:
+  /// **'Tanggal penempatan'**
+  String get depositStart;
+
+  /// No description provided for @depositMaturity.
+  ///
+  /// In id, this message translates to:
+  /// **'Jatuh tempo'**
+  String get depositMaturity;
+
+  /// No description provided for @depositGross.
+  ///
+  /// In id, this message translates to:
+  /// **'Bunga kotor berjalan'**
+  String get depositGross;
+
+  /// No description provided for @depositTax.
+  ///
+  /// In id, this message translates to:
+  /// **'Pajak bunga berjalan'**
+  String get depositTax;
+
+  /// No description provided for @depositNet.
+  ///
+  /// In id, this message translates to:
+  /// **'Bunga bersih berjalan'**
+  String get depositNet;
+
+  /// No description provided for @depositPayout.
+  ///
+  /// In id, this message translates to:
+  /// **'Estimasi pencairan'**
+  String get depositPayout;
+
+  /// No description provided for @depositValue.
+  ///
+  /// In id, this message translates to:
+  /// **'Estimasi nilai hari ini'**
+  String get depositValue;
+
+  /// No description provided for @depositTaxHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Tarif pajak bisa disesuaikan dengan potongan bank.'**
+  String get depositTaxHint;
+
+  /// No description provided for @depositEstimateHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Estimasi bunga sederhana berdasarkan hari kalender ÷ 365, setelah pajak. Nilai berhenti bertambah saat jatuh tempo.'**
+  String get depositEstimateHint;
+
+  /// No description provided for @creditPayInFull.
+  ///
+  /// In id, this message translates to:
+  /// **'Bayar penuh saat ditagih'**
+  String get creditPayInFull;
+
+  /// No description provided for @creditPostingDate.
+  ///
+  /// In id, this message translates to:
+  /// **'Tanggal pembukuan'**
+  String get creditPostingDate;
+
+  /// No description provided for @creditPaymentPostingDate.
+  ///
+  /// In id, this message translates to:
+  /// **'Tanggal pembayaran dibukukan'**
+  String get creditPaymentPostingDate;
+
+  /// No description provided for @creditMonthlyAmount.
+  ///
+  /// In id, this message translates to:
+  /// **'Nominal per cicilan (opsional)'**
+  String get creditMonthlyAmount;
+
+  /// No description provided for @creditPreviousStatement.
+  ///
+  /// In id, this message translates to:
+  /// **'Saldo tagihan sebelumnya'**
+  String get creditPreviousStatement;
+
+  /// No description provided for @creditCyclePayments.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembayaran pada siklus cetak'**
+  String get creditCyclePayments;
+
+  /// No description provided for @creditCycleAdvancePayments.
+  ///
+  /// In id, this message translates to:
+  /// **'Di antaranya untuk cicilan mendatang'**
+  String get creditCycleAdvancePayments;
+
+  /// No description provided for @creditCycleCharges.
+  ///
+  /// In id, this message translates to:
+  /// **'Transaksi baru pada siklus ini'**
+  String get creditCycleCharges;
+
+  /// No description provided for @creditPrintedEstimate.
+  ///
+  /// In id, this message translates to:
+  /// **'Estimasi tagihan saat cetak'**
+  String get creditPrintedEstimate;
+
+  /// No description provided for @creditFutureInstallments.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa cicilan setelah cetak'**
+  String get creditFutureInstallments;
+
+  /// No description provided for @creditAvailableAtClose.
+  ///
+  /// In id, this message translates to:
+  /// **'Estimasi sisa limit saat cetak'**
+  String get creditAvailableAtClose;
+
+  /// No description provided for @creditOpeningMonth.
+  ///
+  /// In id, this message translates to:
+  /// **'Bulan jatuh tempo saldo awal'**
+  String get creditOpeningMonth;
+
+  /// No description provided for @creditPayInstallment.
+  ///
+  /// In id, this message translates to:
+  /// **'Bayar cicilan'**
+  String get creditPayInstallment;
+
+  /// No description provided for @creditPreviouslyPaid.
+  ///
+  /// In id, this message translates to:
+  /// **'Cicilan lunas sebelum dicatat (opsional)'**
+  String get creditPreviouslyPaid;
+
+  /// No description provided for @creditRemainingPlanAmount.
+  ///
+  /// In id, this message translates to:
+  /// **'Total nominal sisa cicilan'**
+  String get creditRemainingPlanAmount;
+
+  /// No description provided for @creditInstallmentNumber.
+  ///
+  /// In id, this message translates to:
+  /// **'Cicilan ke-{number}/{total}'**
+  String creditInstallmentNumber(int number, int total);
+
+  /// No description provided for @creditInstallmentsPaid.
+  ///
+  /// In id, this message translates to:
+  /// **'Terbayar {paid}/{total} cicilan'**
+  String creditInstallmentsPaid(int paid, int total);
 }
 
 class _AppLocalizationsDelegate

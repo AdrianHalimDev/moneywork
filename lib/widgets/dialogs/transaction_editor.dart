@@ -9,6 +9,7 @@ import '../../data/app_state.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/account.dart';
 import '../../models/transaction.dart';
+import '../institution_logo.dart';
 
 /// A keyboard-safe editor shared by the mobile application and the website.
 /// Account selections always refer to IDs, independently of display ordering.
@@ -19,6 +20,7 @@ Future<void> showFocusTransactionEditor(
   double? prefilledAmount,
   Transaction? existing,
   String? initialAccountId,
+  TxType initialType = TxType.expense,
 }) async {
   if (state.accounts.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -32,6 +34,7 @@ Future<void> showFocusTransactionEditor(
         prefilledAmount: prefilledAmount,
         existing: existing,
         initialAccountId: initialAccountId,
+        initialType: initialType,
         desktop: desktop,
       );
   if (desktop) {
@@ -82,6 +85,7 @@ class _TransactionEditor extends ConsumerStatefulWidget {
     this.prefilledAmount,
     this.existing,
     this.initialAccountId,
+    this.initialType = TxType.expense,
   });
 
   final AppState state;
@@ -89,6 +93,7 @@ class _TransactionEditor extends ConsumerStatefulWidget {
   final double? prefilledAmount;
   final Transaction? existing;
   final String? initialAccountId;
+  final TxType initialType;
 
   @override
   ConsumerState<_TransactionEditor> createState() => _TransactionEditorState();
@@ -138,7 +143,7 @@ class _TransactionEditorState extends ConsumerState<_TransactionEditor> {
             .fold<double>(0, (sum, transaction) => sum + transaction.amount);
     _fee = TextEditingController(text: Fmt.groupInput(existingFee));
     _useFee = existingFee > 0;
-    _type = existing?.type ?? TxType.expense;
+    _type = existing?.type ?? widget.initialType;
     _sourceId = existing?.accountId ??
         (_accounts.any((account) => account.id == widget.initialAccountId)
             ? widget.initialAccountId!
@@ -365,7 +370,7 @@ class _TransactionEditorState extends ConsumerState<_TransactionEditor> {
                 for (final account in _accounts)
                   DropdownMenuItem(
                     value: account.id,
-                    child: Text(account.name, overflow: TextOverflow.ellipsis),
+                    child: AccountLabel(account),
                   ),
                 if (!_accounts.any((account) => account.id == _sourceId))
                   DropdownMenuItem(value: _sourceId, child: Text(_sourceId)),
@@ -394,8 +399,7 @@ class _TransactionEditorState extends ConsumerState<_TransactionEditor> {
                     if (account.id != _sourceId)
                       DropdownMenuItem(
                         value: account.id,
-                        child:
-                            Text(account.name, overflow: TextOverflow.ellipsis),
+                        child: AccountLabel(account),
                       ),
                 ],
                 onChanged: _isEdit || _saving

@@ -49,9 +49,28 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
       _firestore.collection('users').doc(uid).collection('data').doc('schema');
   CollectionReference<Map<String, dynamic>> get _records =>
       _firestore.collection('users').doc(uid).collection('records');
+  CollectionReference<Map<String, dynamic>> get _cardRecords =>
+      _firestore.collection('users').doc(uid).collection('cardRecords');
+  CollectionReference<Map<String, dynamic>> get _depositRecords =>
+      _firestore.collection('users').doc(uid).collection('depositRecords');
 
+  // Older clients enumerate and reconcile every document in /records.
+  // Keep newer instrument details outside collections older clients reconcile.
   DocumentReference<Map<String, dynamic>> _record(String key) =>
-      _records.doc(Uri.encodeComponent(key));
+      (RecordCodec.isCardRecord(key)
+              ? _cardRecords
+              : RecordCodec.isDepositRecord(key)
+                  ? _depositRecords
+                  : _records)
+          .doc(Uri.encodeComponent(key));
+
+  Future<List<QuerySnapshot<Map<String, dynamic>>>> _loadRecords(
+          GetOptions options) =>
+      Future.wait([
+        _records.get(options),
+        _cardRecords.get(options),
+        _depositRecords.get(options)
+      ]);
 
   Map<String, Map<String, dynamic>>? _baseline;
   final Map<String, int> _revisions = {};
@@ -182,11 +201,12 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     lastReadFromCache = schema.metadata.isFromCache;
     if (schema.data()?['version'] == 2) {
       final dek = await KeyManager.instance.requireDek();
-      final snap = await _records.get(options);
-      lastReadFromCache |= snap.metadata.isFromCache;
+      final snapshots = await _loadRecords(options);
+      lastReadFromCache |=
+          snapshots.any((snapshot) => snapshot.metadata.isFromCache);
       final records = <String, Map<String, dynamic>>{};
       final revisions = <String, int>{};
-      for (final doc in snap.docs) {
+      for (final doc in snapshots.expand((snapshot) => snapshot.docs)) {
         final data = doc.data();
         final key = data['key'];
         final encrypted = data['encrypted'];
@@ -288,8 +308,8 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     // sebelumnya. Hapus ID yang tidak ada lagi di snapshot legacy terbaru,
     // agar transaksi yang telah dihapus tidak muncul kembali.
     final existing =
-        await _records.get(const GetOptions(source: Source.server));
-    final stale = existing.docs.where((doc) {
+        await _loadRecords(const GetOptions(source: Source.server));
+    final stale = existing.expand((snapshot) => snapshot.docs).where((doc) {
       final key = doc.data()['key'];
       return key is! String || !baseline.containsKey(key);
     }).toList();
@@ -352,24 +372,11 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     }
     // Perubahan satu kewajiban atau penghapusan akun harus atomik dengan
     // transaksi terkait. Jangan pecah pembayaran menjadi beberapa commit.
-    if (changes.length > 90 &&
-        changes.any((key) =>
-            key.startsWith('debts/') ||
-            key.startsWith('receivables/') ||
-            key.startsWith('accounts/'))) {
-      throw StateError(
-          'Perubahan terlalu banyak untuk disimpan sekaligus dengan aman. '
-          'Selesaikan sinkronisasi sebelum melanjutkan.');
-    }
+    _validateAtomicChanges(changes);
     final dek = await KeyManager.instance.requireDek();
     for (var start = 0; start < changes.length; start += 90) {
       final chunk = changes.skip(start).take(90).toList();
-      final guardedAccounts =
-          RecordCodec.affectedAccountKeys(_baseline!, desired, chunk);
-      final operationKeys = <String>{...chunk, ...guardedAccounts}.toList();
-      if (operationKeys.length > 100) {
-        throw StateError('Terlalu banyak akun berubah dalam satu penyimpanan.');
-      }
+      final operationKeys = _operationKeys(desired, chunk);
       final encrypted = <String, Map<String, dynamic>>{};
       for (final key in operationKeys) {
         final value = desired[key];
@@ -426,6 +433,43 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     await _finishOfflineSave(state);
   }
 
+  /// Tolak penghapusan grup sebelum salinan lokal diubah jika terlalu besar
+  /// untuk disimpan secara atomik bersama transaksi terkait.
+  void validateAtomicSave(AppState state) {
+    final baseline = _baseline;
+    if (baseline == null) throw StateError('Data belum dimuat.');
+    final desired = RecordCodec.encode(state);
+    final changes = RecordCodec.changedKeys(baseline, desired);
+    _validateAtomicChanges(changes);
+    _operationKeys(desired, changes);
+  }
+
+  void _validateAtomicChanges(Iterable<String> changes) {
+    if (changes.length > 90 &&
+        changes.any((key) =>
+            key.startsWith('debts/') ||
+            RecordCodec.isCardRecord(key) ||
+            key.startsWith('receivables/') ||
+            key.startsWith('accounts/'))) {
+      throw StateError(
+          'Perubahan terlalu banyak untuk disimpan sekaligus dengan aman. '
+          'Selesaikan sinkronisasi sebelum melanjutkan.');
+    }
+  }
+
+  Set<String> _operationKeys(
+      Map<String, Map<String, dynamic>> desired, Iterable<String> changes) {
+    final operationKeys = <String>{
+      ...changes,
+      ...RecordCodec.affectedAccountKeys(_baseline!, desired, changes),
+      ...RecordCodec.affectedCardKeys(_baseline!, desired, changes),
+    };
+    if (operationKeys.length > 100) {
+      throw StateError('Terlalu banyak akun berubah dalam satu penyimpanan.');
+    }
+    return operationKeys;
+  }
+
   Future<void> _finishOfflineSave(AppState saved) async {
     final latest = _latestLocalState;
     final isLatest = latest == null ||
@@ -439,10 +483,11 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
   @override
   Future<void> clear() async {
     await _cacheWriteTail;
-    final snap = await _records.get();
-    for (var start = 0; start < snap.docs.length; start += 400) {
+    final snapshots = await _loadRecords(const GetOptions());
+    final documents = snapshots.expand((snapshot) => snapshot.docs).toList();
+    for (var start = 0; start < documents.length; start += 400) {
       final batch = _firestore.batch();
-      for (final doc in snap.docs.skip(start).take(400)) {
+      for (final doc in documents.skip(start).take(400)) {
         batch.delete(doc.reference);
       }
       await batch.commit();

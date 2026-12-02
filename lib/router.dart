@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,14 +12,30 @@ import 'screens/investments_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/tagihan_screen.dart';
 import 'screens/finance_tools_screen.dart';
+import 'services/app_quick_actions.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
 final appRouter = createAppRouter();
 
-GoRouter createAppRouter({GlobalKey<NavigatorState>? navigatorKey}) => GoRouter(
+GoRouter createAppRouter(
+        {GlobalKey<NavigatorState>? navigatorKey,
+        QuickActionInbox? quickActions,
+        String initialLocation = '/'}) =>
+    GoRouter(
       navigatorKey: navigatorKey ?? rootNavigatorKey,
-      initialLocation: '/',
+      initialLocation: initialLocation,
+      redirect: (_, state) {
+        if (state.uri.pathSegments.firstOrNull != 'quick-action') return null;
+        final action = AppQuickAction.fromUri(state.uri);
+        if (action != null) {
+          // Also handles warm browser navigation. Redirects replace the
+          // shortcut URL so refresh does not reopen a consumed form.
+          scheduleMicrotask(
+              () => (quickActions ?? appQuickActionInbox).request(action));
+        }
+        return '/';
+      },
       routes: [
         StatefulShellRoute.indexedStack(
           builder: (_, __, shell) => MoneyWorkShell(navShell: shell),

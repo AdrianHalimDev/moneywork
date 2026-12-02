@@ -2140,4 +2140,358 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get focusAccountBalanceChanged =>
       'Saldo rekening berubah saat formulir terbuka. Tutup dan buka kembali formulir sebelum mengubah saldo.';
+
+  @override
+  String get quickActionExpense => 'Catat pengeluaran';
+
+  @override
+  String get quickActionIncome => 'Catat pemasukan';
+
+  @override
+  String get institutionLogo => 'Logo bank atau e-wallet';
+
+  @override
+  String get institutionAuto => 'Otomatis dari nama';
+
+  @override
+  String get institutionGeneric => 'Ikon bawaan';
+
+  @override
+  String get creditCards => 'Kartu Kredit';
+
+  @override
+  String get creditAdd => 'Tambah kartu';
+
+  @override
+  String get creditEmpty =>
+      'Tambahkan kartu untuk mencatat belanja dan melihat estimasi tagihan.';
+
+  @override
+  String get creditSetup => 'Atur kartu';
+
+  @override
+  String get creditSetupHint =>
+      'Sisa utang yang sudah tercatat menjadi saldo awal kartu.';
+
+  @override
+  String get creditName => 'Nama kartu';
+
+  @override
+  String get creditLimit => 'Limit kartu';
+
+  @override
+  String get creditAvailable => 'Sisa limit';
+
+  @override
+  String get creditOutstanding => 'Total belum dibayar';
+
+  @override
+  String get creditClosingDay => 'Tanggal cetak (1–31)';
+
+  @override
+  String get creditDueDay => 'Tanggal jatuh tempo (1–31)';
+
+  @override
+  String get creditOpening => 'Sisa utang awal';
+
+  @override
+  String get creditSettingsHint =>
+      'Jika tanggal jatuh tempo sama atau lebih awal dari tanggal cetak, tagihan jatuh tempo bulan berikutnya.';
+
+  @override
+  String get creditEstimate => 'Estimasi sisa tagihan';
+
+  @override
+  String get creditCycle => 'Rincian tagihan';
+
+  @override
+  String get creditCarryover => 'Sisa bulan sebelumnya';
+
+  @override
+  String get creditClosing => 'Cetak';
+
+  @override
+  String get creditDue => 'Jatuh tempo';
+
+  @override
+  String get creditNoLines => 'Belum ada rincian untuk bulan ini.';
+
+  @override
+  String get creditPurchase => 'Catat belanja';
+
+  @override
+  String get creditPurchaseEdit => 'Ubah belanja';
+
+  @override
+  String get creditPurchaseActions => 'Kelola belanja';
+
+  @override
+  String get creditMerchant => 'Toko atau keterangan';
+
+  @override
+  String get creditPurchaseDate => 'Tanggal belanja';
+
+  @override
+  String get creditHistory => 'Riwayat belanja';
+
+  @override
+  String get creditNoPurchases =>
+      'Belum ada belanja atau cicilan di bulan tagihan ini.';
+
+  @override
+  String get creditInstallmentRemaining => 'Sisa cicilan ini';
+
+  @override
+  String get creditPayments => 'Pembayaran tercatat';
+
+  @override
+  String get creditPaymentActions => 'Kelola pembayaran';
+
+  @override
+  String get creditPaymentEdit => 'Ubah pembayaran';
+
+  @override
+  String get creditPaymentDelete => 'Hapus catatan pembayaran?';
+
+  @override
+  String get creditPaymentDeleteHint =>
+      'Saldo rekening dan sisa tagihan akan disesuaikan kembali.';
+
+  @override
+  String get creditRecordPayment => 'Catat pembayaran';
+
+  @override
+  String get creditConvert => 'Ubah jadi cicilan';
+
+  @override
+  String get creditEditPlan => 'Atur cicilan';
+
+  @override
+  String get creditPlanMonths => 'Tenor dalam bulan (2–60)';
+
+  @override
+  String get creditPlanFee => 'Total biaya dan bunga';
+
+  @override
+  String get creditFirstBill => 'Bulan tagihan pertama';
+
+  @override
+  String get creditPlanHint =>
+      'Masukkan tenor dan total biaya yang disetujui bank. MoneyWork mencatat jadwalnya.';
+
+  @override
+  String get creditInstallment => 'Cicilan';
+
+  @override
+  String get creditResetPlan => 'Batalkan cicilan';
+
+  @override
+  String get creditPartPaid => 'Sudah dibayar sebagian atau penuh';
+
+  @override
+  String get creditPaidEditHint =>
+      'Setelah ada pembayaran, kamu masih bisa mengubah keterangan dan kartu yang dipakai.';
+
+  @override
+  String get creditDeletePurchase => 'Hapus catatan belanja?';
+
+  @override
+  String get creditDeletePurchaseHint =>
+      'Belanja ini beserta jadwal cicilannya jika ada akan dihapus. Tagihan dan sisa limit akan dihitung ulang.';
+
+  @override
+  String get creditHistoryChanged =>
+      'Transaksi sudah berubah. Buka kembali untuk melihat data terbaru.';
+
+  @override
+  String get creditDeleteCard => 'Hapus kartu ini?';
+
+  @override
+  String get creditSaveError => 'Perubahan kartu belum tersimpan. Coba lagi.';
+
+  @override
+  String get creditPreviousMonth => 'Bulan sebelumnya';
+
+  @override
+  String get creditNextMonth => 'Bulan berikutnya';
+
+  @override
+  String get creditThisMonth => 'Bulan ini';
+
+  @override
+  String get creditNewGroup => 'Buat grup limit baru';
+
+  @override
+  String get creditGroup => 'Grup limit';
+
+  @override
+  String get creditGroupEdit => 'Atur grup limit';
+
+  @override
+  String get creditGroupName => 'Nama grup, misalnya BCA';
+
+  @override
+  String get creditGroupHint =>
+      'Pilih grup yang sama jika kartu berbagi limit dan tagihan.';
+
+  @override
+  String get creditSharedLimit => 'Limit bersama';
+
+  @override
+  String get creditSharedAvailable => 'Sisa limit bersama';
+
+  @override
+  String get creditGroupDetails => 'Lihat tagihan grup';
+
+  @override
+  String get creditNoGroupCards =>
+      'Tambahkan kartu untuk memisahkan riwayat belanjanya per kartu.';
+
+  @override
+  String get creditEditPhysical => 'Ubah kartu';
+
+  @override
+  String get creditCardDesign => 'Desain kartu';
+
+  @override
+  String get creditCardSlate => 'Abu gelap';
+
+  @override
+  String get creditCardEmerald => 'Hijau';
+
+  @override
+  String get creditLastFour => 'Empat digit terakhir (opsional)';
+
+  @override
+  String get creditChoosePhysical => 'Kartu yang dipakai';
+
+  @override
+  String get creditAssignPhysical => 'Pilih atau ubah kartu';
+
+  @override
+  String get creditUnassigned => 'Kartu belum dipilih';
+
+  @override
+  String get creditCardOutstanding => 'Sisa belanja kartu ini';
+
+  @override
+  String get creditDeleteGroup => 'Hapus grup limit ini?';
+
+  @override
+  String get creditGroupDeleteAction => 'Hapus grup limit';
+
+  @override
+  String get creditGroupDeleteDescription =>
+      'Semua kartu dan saldo awal yang tercatat di grup ini ikut dihapus.';
+
+  @override
+  String get creditGroupDeleteHistoryHint =>
+      'Riwayat belanja dan cicilan di grup ini akan dihapus. Pembayaran yang tercatat tetap ada sebagai pengeluaran di rekening asal.';
+
+  @override
+  String get creditGroupDeleteOutstandingHint =>
+      'Sisa tagihan grup ini juga akan dihapus dari MoneyWork.';
+
+  @override
+  String get creditCardSearch => 'Cari bank atau nama kartu';
+
+  @override
+  String get creditCardNoResults => 'Desain kartu tidak ditemukan.';
+
+  @override
+  String get depositType => 'Deposito';
+
+  @override
+  String get depositPrincipal => 'Pokok deposito';
+
+  @override
+  String get depositRate => 'Bunga per tahun';
+
+  @override
+  String get depositTaxRate => 'Tarif pajak bunga';
+
+  @override
+  String get depositStart => 'Tanggal penempatan';
+
+  @override
+  String get depositMaturity => 'Jatuh tempo';
+
+  @override
+  String get depositGross => 'Bunga kotor berjalan';
+
+  @override
+  String get depositTax => 'Pajak bunga berjalan';
+
+  @override
+  String get depositNet => 'Bunga bersih berjalan';
+
+  @override
+  String get depositPayout => 'Estimasi pencairan';
+
+  @override
+  String get depositValue => 'Estimasi nilai hari ini';
+
+  @override
+  String get depositTaxHint =>
+      'Tarif pajak bisa disesuaikan dengan potongan bank.';
+
+  @override
+  String get depositEstimateHint =>
+      'Estimasi bunga sederhana berdasarkan hari kalender ÷ 365, setelah pajak. Nilai berhenti bertambah saat jatuh tempo.';
+
+  @override
+  String get creditPayInFull => 'Bayar penuh saat ditagih';
+
+  @override
+  String get creditPostingDate => 'Tanggal pembukuan';
+
+  @override
+  String get creditPaymentPostingDate => 'Tanggal pembayaran dibukukan';
+
+  @override
+  String get creditMonthlyAmount => 'Nominal per cicilan (opsional)';
+
+  @override
+  String get creditPreviousStatement => 'Saldo tagihan sebelumnya';
+
+  @override
+  String get creditCyclePayments => 'Pembayaran pada siklus cetak';
+
+  @override
+  String get creditCycleAdvancePayments =>
+      'Di antaranya untuk cicilan mendatang';
+
+  @override
+  String get creditCycleCharges => 'Transaksi baru pada siklus ini';
+
+  @override
+  String get creditPrintedEstimate => 'Estimasi tagihan saat cetak';
+
+  @override
+  String get creditFutureInstallments => 'Sisa cicilan setelah cetak';
+
+  @override
+  String get creditAvailableAtClose => 'Estimasi sisa limit saat cetak';
+
+  @override
+  String get creditOpeningMonth => 'Bulan jatuh tempo saldo awal';
+
+  @override
+  String get creditPayInstallment => 'Bayar cicilan';
+
+  @override
+  String get creditPreviouslyPaid => 'Cicilan lunas sebelum dicatat (opsional)';
+
+  @override
+  String get creditRemainingPlanAmount => 'Total nominal sisa cicilan';
+
+  @override
+  String creditInstallmentNumber(int number, int total) {
+    return 'Cicilan ke-$number/$total';
+  }
+
+  @override
+  String creditInstallmentsPaid(int paid, int total) {
+    return 'Terbayar $paid/$total cicilan';
+  }
 }

@@ -3,11 +3,13 @@ import 'package:moneywork/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../widgets/dialogs/debt_dialogs.dart';
+import '../widgets/dialogs/credit_card_dialogs.dart';
 import '../widgets/display_controls.dart';
 import '../widgets/dialogs/receivable_dialogs.dart';
 import 'debts_screen.dart';
 import 'receivables_screen.dart';
 import 'bill_splitter_screen.dart';
+import 'credit_cards_screen.dart';
 
 /// Halaman Tagihan yang menggabungkan Utang dan Piutang menggunakan TabBar.
 class TagihanScreen extends ConsumerStatefulWidget {
@@ -24,7 +26,7 @@ class _TagihanScreenState extends ConsumerState<TagihanScreen>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 2, vsync: this);
+    _tabCtrl = TabController(length: 3, vsync: this);
     _tabCtrl.addListener(() => setState(() {}));
   }
 
@@ -36,6 +38,7 @@ class _TagihanScreenState extends ConsumerState<TagihanScreen>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(
         title: Text(AppLocalizations.of(context)!.titleBills),
@@ -51,14 +54,19 @@ class _TagihanScreenState extends ConsumerState<TagihanScreen>
           // Tombol tambah yang menyesuaikan tab aktif
           IconButton(
             icon: const Icon(Icons.add),
-            tooltip: _tabCtrl.index == 0
-                ? AppLocalizations.of(context)!.tooltipAddDebt
-                : AppLocalizations.of(context)!.tooltipAddReceivable,
+            tooltip: switch (_tabCtrl.index) {
+              0 => l10n.tooltipAddDebt,
+              1 => l10n.tooltipAddReceivable,
+              _ => l10n.creditAdd,
+            },
             onPressed: () {
-              if (_tabCtrl.index == 0) {
-                showDebtDialog(context, ref);
-              } else {
-                showReceivableDialog(context, ref);
+              switch (_tabCtrl.index) {
+                case 0:
+                  showDebtDialog(context, ref);
+                case 1:
+                  showReceivableDialog(context, ref);
+                case 2:
+                  showPhysicalCardEditor(context);
               }
             },
           ),
@@ -66,8 +74,11 @@ class _TagihanScreenState extends ConsumerState<TagihanScreen>
         bottom: TabBar(
           controller: _tabCtrl,
           tabs: [
-            Tab(text: AppLocalizations.of(context)!.tabDebts),
-            Tab(text: AppLocalizations.of(context)!.tabReceivables),
+            Tab(text: l10n.tabDebts),
+            Tab(text: l10n.tabReceivables),
+            Tab(
+                child: Text(l10n.creditCards,
+                    maxLines: 1, overflow: TextOverflow.ellipsis)),
           ],
         ),
       ),
@@ -76,6 +87,7 @@ class _TagihanScreenState extends ConsumerState<TagihanScreen>
         children: const [
           DebtsScreen(hideAppBar: true),
           ReceivablesScreen(hideAppBar: true),
+          CreditCardsScreen(),
         ],
       ),
     );

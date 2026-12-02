@@ -15,6 +15,8 @@ enum TxType {
       };
 }
 
+typedef CardInstallmentTarget = ({String purchaseId, int index});
+
 /// Transaksi: pemasukan, pengeluaran, atau transfer antar akun.
 ///
 /// - income/expense memakai [accountId].
@@ -30,6 +32,7 @@ class Transaction {
     this.category = '',
     this.note = '',
     this.linkedDebtId,
+    this.cardInstallment,
     this.linkedReceivableId,
     this.linkedTransferId,
     this.balanceApplied = true,
@@ -48,6 +51,7 @@ class Transaction {
   /// Jika transaksi ini adalah pembayaran utang, menyimpan id utang terkait
   /// agar penghapusan transaksi bisa mengembalikan sisa utang.
   final String? linkedDebtId;
+  final CardInstallmentTarget? cardInstallment;
 
   /// Jika transaksi ini adalah penerimaan piutang, menyimpan id piutang
   /// terkait agar penghapusan transaksi bisa mengembalikan sisa piutang.
@@ -58,9 +62,11 @@ class Transaction {
   /// "Biaya Admin") agar tetap tertracking, dan ikut terhapus bila transfernya
   /// dihapus.
   final String? linkedTransferId;
+
   /// False for imported historical statement rows already included in the
   /// account's current balance. Editing or deleting them must not move cash.
   final bool balanceApplied;
+
   /// Identitas baris PDF, disimpan terenkripsi bersama transaksi. Tetap
   /// dipertahankan saat catatan dikoreksi agar impor ulang tidak menggandakannya.
   final String? statementImportKey;
@@ -82,6 +88,7 @@ class Transaction {
     String? category,
     String? note,
     String? linkedDebtId,
+    bool clearLinkedDebtId = false,
     String? linkedReceivableId,
     String? linkedTransferId,
     bool? balanceApplied,
@@ -96,7 +103,9 @@ class Transaction {
       toAccountId: toAccountId ?? this.toAccountId,
       category: category ?? this.category,
       note: note ?? this.note,
-      linkedDebtId: linkedDebtId ?? this.linkedDebtId,
+      linkedDebtId:
+          clearLinkedDebtId ? null : linkedDebtId ?? this.linkedDebtId,
+      cardInstallment: clearLinkedDebtId ? null : cardInstallment,
       linkedReceivableId: linkedReceivableId ?? this.linkedReceivableId,
       linkedTransferId: linkedTransferId ?? this.linkedTransferId,
       balanceApplied: balanceApplied ?? this.balanceApplied,
@@ -114,10 +123,16 @@ class Transaction {
         'category': category,
         'note': note,
         'linkedDebtId': linkedDebtId,
+        if (cardInstallment case final target?)
+          'cardInstallment': {
+            'purchaseId': target.purchaseId,
+            'index': target.index
+          },
         'linkedReceivableId': linkedReceivableId,
         'linkedTransferId': linkedTransferId,
         'balanceApplied': balanceApplied,
-        if (statementImportKey != null) 'statementImportKey': statementImportKey,
+        if (statementImportKey != null)
+          'statementImportKey': statementImportKey,
         'date': date.toIso8601String(),
       };
 
@@ -130,6 +145,13 @@ class Transaction {
         category: json['category'] as String? ?? '',
         note: json['note'] as String? ?? '',
         linkedDebtId: json['linkedDebtId'] as String?,
+        cardInstallment: switch (json['cardInstallment']) {
+          {'purchaseId': final String id, 'index': final int i} => (
+              purchaseId: id,
+              index: i
+            ),
+          _ => null,
+        },
         linkedReceivableId: json['linkedReceivableId'] as String?,
         linkedTransferId: json['linkedTransferId'] as String?,
         balanceApplied: json['balanceApplied'] as bool? ?? true,

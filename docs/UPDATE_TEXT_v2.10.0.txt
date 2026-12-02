@@ -1,0 +1,10 @@
+Baru di MoneyWork 2.10.0:
+
+• Tekan lama ikon MoneyWork untuk akses cepat ke Catat pengeluaran, Catat pemasukan, Scan struk, dan Split Bill.
+• Shortcut tersedia pada APK Android dan PWA yang dipasang melalui browser pendukung.
+• Jenis pengeluaran/pemasukan langsung terpilih; rekening mengikuti urutan pilihanmu.
+• Belum login atau data masih terkunci? Shortcut dilanjutkan setelah aplikasi siap.
+• Form tetap perlu diperiksa dan disimpan sendiri. Membuka atau membatalkan shortcut tidak mencatat transaksi.
+• Tema Terang, Gelap, dan Ikuti sistem tetap tersedia.
+
+Setelah memperbarui APK, buka MoneyWork sekali lalu tekan lama ikonnya. Menu pada PWA bergantung pada dukungan browser dan launcher perangkat.

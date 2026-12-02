@@ -1,0 +1,10 @@
+Institution logos identify the account provider. The marks belong to their
+respective owners.
+
+PNG catalog source (except ShopeePay)
+https://github.com/hafidznoor/idn-finlogos
+idn-finlogos 2.5.0, credited to Hafidz Noor Fauzi and contributors.
+Catalog artwork license https://creativecommons.org/licenses/by-nc/4.0/
+
+ShopeePay source
+https://github.com/veritrans/logo/blob/master/logo/shopeepay_square_orange.png

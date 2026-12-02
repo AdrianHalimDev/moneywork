@@ -17,6 +17,7 @@ class RecordCodec {
     'transactions',
     'investments',
     'debts',
+    'cardPurchases',
     'receivables',
     'wishlist',
     'recurring',
@@ -41,6 +42,18 @@ class RecordCodec {
             return sum + delta;
           });
           item['balance'] = (item['balance'] as num).toDouble() - adjustment;
+        }
+        if (collection == 'debts') {
+          final settings = item.remove('cardSettings');
+          if (settings is Map<String, dynamic>) {
+            records['cardSettings/$id'] = settings;
+          }
+        }
+        if (collection == 'investments') {
+          final terms = item.remove('deposit');
+          if (terms is Map<String, dynamic>) {
+            records['depositTerms/$id'] = terms;
+          }
         }
         records['$collection/$id'] = item;
       }
@@ -68,8 +81,16 @@ class RecordCodec {
     for (final entry in records.entries) {
       final parts = entry.key.split('/');
       if (parts.length != 2 || !collections.contains(parts[0])) continue;
-      (json[parts[0]] as List<Map<String, dynamic>>)
-          .add(Map<String, dynamic>.from(entry.value));
+      final item = Map<String, dynamic>.from(entry.value);
+      if (parts[0] == 'debts') {
+        final settings = records['cardSettings/${parts[1]}'];
+        if (settings != null) item['cardSettings'] = settings;
+      }
+      if (parts[0] == 'investments') {
+        final terms = records['depositTerms/${parts[1]}'];
+        if (terms != null) item['deposit'] = terms;
+      }
+      (json[parts[0]] as List<Map<String, dynamic>>).add(item);
     }
     final transactions = json['transactions'] as List<Map<String, dynamic>>;
     for (final account in json['accounts'] as List<Map<String, dynamic>>) {
@@ -111,6 +132,39 @@ class RecordCodec {
     }
     return affected;
   }
+
+  /// Changes to installment schedules also conflict with concurrent payments
+  /// even when the total card balance stays the same.
+  static Set<String> affectedCardKeys(
+    Map<String, Map<String, dynamic>> before,
+    Map<String, Map<String, dynamic>> after,
+    Iterable<String> keys,
+  ) {
+    final affected = <String>{};
+    for (final key in keys) {
+      if (key.startsWith('cardSettings/')) {
+        affected.add('debts/${key.substring('cardSettings/'.length)}');
+      } else if (key.startsWith('cardPurchases/')) {
+        for (final record in [before[key], after[key]]) {
+          if (record?['cardId'] case final String id) affected.add('debts/$id');
+        }
+      } else if (key.startsWith('transactions/')) {
+        for (final record in [before[key], after[key]]) {
+          if (record == null) continue;
+          final debtId = record['linkedDebtId'];
+          if (record['cardInstallment'] is Map && debtId is String) {
+            affected.add('debts/$debtId');
+          }
+        }
+      }
+    }
+    return affected;
+  }
+
+  static bool isCardRecord(String key) =>
+      key.startsWith('cardSettings/') || key.startsWith('cardPurchases/');
+
+  static bool isDepositRecord(String key) => key.startsWith('depositTerms/');
 
   /// Membandingkan bentuk JSON, bukan identitas object Dart.
   static Set<String> changedKeys(

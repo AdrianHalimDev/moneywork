@@ -6,23 +6,33 @@ import '../../core/formatters.dart';
 import '../../core/theme.dart';
 import '../../data/app_controller.dart';
 import '../../models/debt.dart';
+import '../../models/transaction.dart';
+import '../institution_logo.dart';
 
 Future<void> showPayDebtDialog(
   BuildContext context,
   WidgetRef ref,
-  Debt debt,
-) async {
+  Debt debt, {
+  double? initialAmount,
+  ({CardInstallmentTarget target, String label})? installment,
+}) async {
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) => _PayDebtSheet(debt: debt),
+    builder: (context) => SingleChildScrollView(
+      child: _PayDebtSheet(
+          debt: debt, initialAmount: initialAmount, installment: installment),
+    ),
   );
 }
 
 class _PayDebtSheet extends ConsumerStatefulWidget {
-  const _PayDebtSheet({required this.debt});
+  const _PayDebtSheet(
+      {required this.debt, this.initialAmount, this.installment});
   final Debt debt;
+  final double? initialAmount;
+  final ({CardInstallmentTarget target, String label})? installment;
 
   @override
   ConsumerState<_PayDebtSheet> createState() => _PayDebtSheetState();
@@ -31,17 +41,19 @@ class _PayDebtSheet extends ConsumerStatefulWidget {
 class _PayDebtSheetState extends ConsumerState<_PayDebtSheet> {
   late final TextEditingController _amountCtrl;
   String? _accountId;
+  DateTime? _booked;
+  bool _paying = false;
   final _formKey = GlobalKey<FormState>();
 
   @override
   void initState() {
     super.initState();
     final d = widget.debt;
-    final defaultAmount =
-        d.monthlyPayment > 0 && d.monthlyPayment <= d.remaining
+    final defaultAmount = widget.initialAmount ??
+        (d.monthlyPayment > 0 && d.monthlyPayment <= d.remaining
             ? d.monthlyPayment
-            : d.remaining;
-    _amountCtrl = TextEditingController(text: defaultAmount.toStringAsFixed(0));
+            : d.remaining);
+    _amountCtrl = TextEditingController(text: Fmt.groupInput(defaultAmount));
   }
 
   @override
@@ -61,7 +73,14 @@ class _PayDebtSheetState extends ConsumerState<_PayDebtSheet> {
       );
     }
 
-    _accountId ??= state.orderedAccounts.first.id;
+    if (!state.orderedAccounts.any((account) => account.id == _accountId)) {
+      _accountId = state.orderedAccounts.first.id;
+    }
+
+    final installment = widget.installment;
+    final limit = installment == null
+        ? widget.debt.remaining
+        : widget.initialAmount ?? 0.0;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -76,10 +95,14 @@ class _PayDebtSheetState extends ConsumerState<_PayDebtSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(l10n.payDebtTitle(widget.debt.name),
+            Text(
+                installment == null
+                    ? l10n.payDebtTitle(widget.debt.name)
+                    : l10n.creditPayInstallment,
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 4),
-            Text(l10n.debtRemainingLabel(Fmt.rupiah(widget.debt.remaining)),
+            if (installment != null) Text(installment.label),
+            Text(l10n.debtRemainingLabel(Fmt.rupiah(limit)),
                 style: Theme.of(context)
                     .textTheme
                     .bodyMedium
@@ -90,6 +113,7 @@ class _PayDebtSheetState extends ConsumerState<_PayDebtSheet> {
                   state.orderedAccounts.firstWhere((a) => a.id == _accountId);
               return TextFormField(
                 controller: _amountCtrl,
+                enabled: !_paying,
                 autofocus: true,
                 keyboardType: TextInputType.number,
                 inputFormatters: [ThousandsInputFormatter()],
@@ -101,10 +125,11 @@ class _PayDebtSheetState extends ConsumerState<_PayDebtSheet> {
                 ),
                 validator: (v) {
                   final n = Fmt.tryParseInput(v ?? '');
-                  if (n == null || n <= 0) return l10n.invalidNumber;
-                  if (n > widget.debt.remaining) {
-                    return l10n.exceedsDebtRemaining(
-                        Fmt.rupiah(widget.debt.remaining));
+                  if (n == null || !n.isFinite || n <= 0) {
+                    return l10n.invalidNumber;
+                  }
+                  if (n > limit) {
+                    return l10n.exceedsDebtRemaining(Fmt.rupiah(limit));
                   }
                   if (n > source.balance) {
                     return l10n.exceedsBalance(Fmt.rupiah(source.balance));
@@ -115,22 +140,49 @@ class _PayDebtSheetState extends ConsumerState<_PayDebtSheet> {
             }),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              key: ValueKey('debt-payment-$_accountId'),
               initialValue: _accountId,
+              isExpanded: true,
               decoration: InputDecoration(labelText: l10n.payFromLabel),
               items: [
                 for (final a in state.orderedAccounts)
                   DropdownMenuItem(
                       value: a.id,
-                      child: Text('${a.name} · ${Fmt.rupiah(a.balance)}')),
+                      child: AccountLabel(a,
+                          label: '${a.name} · ${Fmt.rupiah(a.balance)}')),
               ],
-              onChanged: (v) => setState(() => _accountId = v),
+              onChanged: _paying ? null : (v) => setState(() => _accountId = v),
             ),
+            if (widget.debt.cardSettings != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _paying
+                    ? null
+                    : () async {
+                        final today = DateUtils.dateOnly(DateTime.now());
+                        final selected = await showDatePicker(
+                          context: context,
+                          initialDate: _booked ?? today,
+                          firstDate: DateTime(1900),
+                          lastDate: today,
+                        );
+                        if (selected != null && mounted) {
+                          setState(() => _booked = selected);
+                        }
+                      },
+                icon: const Icon(Icons.calendar_today_outlined),
+                label: Text(
+                    '${l10n.creditPaymentPostingDate} · ${MaterialLocalizations.of(context).formatCompactDate(_booked ?? DateTime.now())}'),
+              ),
+            ],
             const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: _submit,
-                child: Text(l10n.payNowBtn),
+                onPressed: _paying ? null : _submit,
+                child: Text(widget.debt.cardSettings == null
+                    ? l10n.payNowBtn
+                    : l10n.creditRecordPayment),
               ),
             ),
           ],
@@ -140,15 +192,25 @@ class _PayDebtSheetState extends ConsumerState<_PayDebtSheet> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_paying || !_formKey.currentState!.validate()) return;
     final amount = Fmt.tryParseInput(_amountCtrl.text)!;
-    final error = await ref.read(appStateProvider.notifier).payDebt(
-          debtId: widget.debt.id,
-          accountId: _accountId!,
-          amount: amount,
-        );
+    setState(() => _paying = true);
+    final l10n = AppLocalizations.of(context)!;
+    String? error;
+    try {
+      error = await ref.read(appStateProvider.notifier).payDebt(
+            debtId: widget.debt.id,
+            accountId: _accountId!,
+            amount: amount,
+            date: _booked,
+            installment: widget.installment?.target,
+          );
+    } catch (_) {
+      error = l10n.creditSaveError;
+    }
     if (error != null) {
       if (mounted) {
+        setState(() => _paying = false);
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error)));
       }

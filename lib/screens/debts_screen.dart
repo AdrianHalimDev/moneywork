@@ -8,6 +8,7 @@ import '../data/app_controller.dart';
 import '../data/app_state.dart';
 import '../data/display_preferences.dart';
 import '../models/debt.dart';
+import 'credit_cards_screen.dart';
 import '../widgets/common.dart';
 import '../widgets/dialogs/debt_dialogs.dart';
 import '../widgets/responsive_layout.dart';
@@ -168,13 +169,17 @@ class _DebtTile extends ConsumerWidget {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                onPressed: () => showPayDebtDialog(context, ref, debt),
+                onPressed: () => debt.cardSettings != null
+                    ? openCreditCard(context, debt)
+                    : showPayDebtDialog(context, ref, debt),
                 child: Text(AppLocalizations.of(context)!.payButton),
               ),
             ),
         ],
       ),
-      onTap: () => showDebtDialog(context, ref, existing: debt),
+      onTap: () => debt.cardSettings != null
+          ? openCreditCard(context, debt)
+          : showDebtDialog(context, ref, existing: debt),
     );
   }
 }

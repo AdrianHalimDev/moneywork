@@ -347,6 +347,7 @@ class _InvestmentTile extends ConsumerWidget {
         : inv.type.tradedInLots
             ? '${Fmt.number(inv.lots)} ${l10n.qtyLot}'
             : '${Fmt.number(inv.quantity)} ${l10n.qtyUnit}';
+    final deposit = inv.deposit;
     return InkWell(
       key: ValueKey('investment-${inv.id}'),
       onTap: () => showInvestmentDetails(context, inv.id),
@@ -367,7 +368,10 @@ class _InvestmentTile extends ConsumerWidget {
                 color: Theme.of(context).colorScheme.onSurfaceVariant),
           ]),
           const SizedBox(height: 6),
-          Text('${inv.type.label(l10n)} · $qtyLabel',
+          Text(
+              deposit == null
+                  ? '${inv.type.label(l10n)} · $qtyLabel'
+                  : '${l10n.depositType} · ${l10n.depositMaturity} ${Fmt.date(deposit.maturityDate)}',
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),
           Wrap(spacing: 12, runSpacing: 4, children: [
@@ -377,11 +381,12 @@ class _InvestmentTile extends ConsumerWidget {
                 style: TextStyle(color: color, fontSize: 12)),
           ]),
           const SizedBox(height: 4),
-          Text(
-              '${l10n.updatedAtLabel} ${Fmt.date(inv.updatedAt)} · '
-              '@ ${formatVisibleMoney(ref, inv.currentPrice)}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          if (deposit == null)
+            Text(
+                '${l10n.updatedAtLabel} ${Fmt.date(inv.updatedAt)} · '
+                '@ ${formatVisibleMoney(ref, inv.currentPrice)}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 12),
           const Divider(height: 1),
         ]),
@@ -433,7 +438,10 @@ class _InvestmentTable extends ConsumerWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w600)),
-                            Text(assets[i].type.label(l10n),
+                            Text(
+                                assets[i].deposit == null
+                                    ? assets[i].type.label(l10n)
+                                    : '${l10n.depositType} · ${Fmt.date(assets[i].deposit!.maturityDate)}',
                                 style: Theme.of(context).textTheme.bodySmall),
                           ]))),
                   DataCell(
@@ -534,6 +542,10 @@ class _InvestmentDetailBody extends ConsumerWidget {
     final theme = Theme.of(context);
     final hidden = ref.watch(amountsHiddenProvider);
     final updatedAt = investment.updatedAt.toLocal();
+    final deposit = investment.deposit;
+    final now = DateTime.now();
+    final accrued = deposit?.estimate(investment.cost, now);
+    final maturity = deposit?.estimate(investment.cost, deposit.maturityDate);
     final updatedTime = MaterialLocalizations.of(context).formatTimeOfDay(
         TimeOfDay.fromDateTime(updatedAt),
         alwaysUse24HourFormat: true);
@@ -543,26 +555,46 @@ class _InvestmentDetailBody extends ConsumerWidget {
             ? '${Fmt.number(investment.lots)} ${l10n.qtyLot} '
                 '(${Fmt.number(investment.quantity)} ${l10n.qtyUnit})'
             : '${Fmt.number(investment.quantity)} ${l10n.qtyUnit}';
-    final values = <(String, String)>[
-      (l10n.portfolioCost, formatVisibleMoney(ref, investment.cost)),
-      (
-        l10n.profitLoss,
-        _visibleGain(ref, investment.gain, investment.gainPercent)
-      ),
-      (
-        investment.type.tradedInLots ? l10n.qtyLotLabel : l10n.qtyUnitLabel,
-        quantity
-      ),
-      (
-        investment.type.tradedInLots ? l10n.buyLotLabel : l10n.buyUnitLabel,
-        formatVisibleMoney(ref, investment.buyPrice)
-      ),
-      (
-        investment.type.tradedInLots ? l10n.nowLotLabel : l10n.nowUnitLabel,
-        formatVisibleMoney(ref, investment.currentPrice)
-      ),
-      (l10n.updatedAtLabel, '${Fmt.date(updatedAt)} · $updatedTime'),
-    ];
+    final values = deposit != null && accrued != null && maturity != null
+        ? <(String, String)>[
+            (l10n.depositPrincipal, formatVisibleMoney(ref, investment.cost)),
+            (l10n.depositStart, Fmt.date(deposit.startDate)),
+            (l10n.depositMaturity, Fmt.date(deposit.maturityDate)),
+            (l10n.depositRate, '${Fmt.number(deposit.annualRate)}%'),
+            (l10n.depositGross, formatVisibleMoney(ref, accrued.gross)),
+            (
+              '${l10n.depositTax} (${Fmt.number(deposit.taxRate)}%)',
+              formatVisibleMoney(ref, accrued.tax)
+            ),
+            (l10n.depositNet, formatVisibleMoney(ref, accrued.net)),
+            (l10n.depositPayout, formatVisibleMoney(ref, maturity.value)),
+          ]
+        : <(String, String)>[
+            (l10n.portfolioCost, formatVisibleMoney(ref, investment.cost)),
+            (
+              l10n.profitLoss,
+              _visibleGain(ref, investment.gain, investment.gainPercent)
+            ),
+            (
+              investment.type.tradedInLots
+                  ? l10n.qtyLotLabel
+                  : l10n.qtyUnitLabel,
+              quantity
+            ),
+            (
+              investment.type.tradedInLots
+                  ? l10n.buyLotLabel
+                  : l10n.buyUnitLabel,
+              formatVisibleMoney(ref, investment.buyPrice)
+            ),
+            (
+              investment.type.tradedInLots
+                  ? l10n.nowLotLabel
+                  : l10n.nowUnitLabel,
+              formatVisibleMoney(ref, investment.currentPrice)
+            ),
+            (l10n.updatedAtLabel, '${Fmt.date(updatedAt)} · $updatedTime'),
+          ];
     return ResponsiveCenter(
       maxWidth: 860,
       child: ListView(
@@ -598,7 +630,7 @@ class _InvestmentDetailBody extends ConsumerWidget {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(l10n.marketValue,
+                    Text(deposit == null ? l10n.marketValue : l10n.depositValue,
                         style: theme.textTheme.labelLarge
                             ?.copyWith(color: AppTheme.heroForeground)),
                     const SizedBox(height: 8),
@@ -642,7 +674,10 @@ class _InvestmentDetailBody extends ConsumerWidget {
             ]);
           }),
           const SizedBox(height: 16),
-          Text(l10n.focusAssetValueHint,
+          Text(
+              deposit == null
+                  ? l10n.focusAssetValueHint
+                  : l10n.depositEstimateHint,
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
@@ -672,8 +707,22 @@ Future<void> showInvestmentDialog(
   final nowCtrl = TextEditingController(
       text: existing != null ? _trim(existing.currentPrice) : '');
   final tickerCtrl = TextEditingController(text: existing?.ticker ?? '');
+  final depositPrincipal = TextEditingController(
+      text: existing?.deposit == null ? '' : Fmt.groupInput(existing!.cost));
+  final depositRate = TextEditingController(
+      text: existing?.deposit == null
+          ? ''
+          : _trim(existing!.deposit!.annualRate));
+  final depositTax = TextEditingController(
+      text:
+          existing?.deposit == null ? '20' : _trim(existing!.deposit!.taxRate));
+  var depositStart =
+      existing?.deposit?.startDate ?? DateUtils.dateOnly(DateTime.now());
+  var depositMaturity =
+      existing?.deposit?.maturityDate ?? _nextDepositMonth(depositStart);
   var type = existing?.type ?? InvestmentType.stock;
   var fetching = false;
+  var saving = false;
   final isEdit = existing != null;
   final formKey = GlobalKey<FormState>();
 
@@ -684,6 +733,31 @@ Future<void> showInvestmentDialog(
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
         final l10n = AppLocalizations.of(context)!;
+        final isDeposit = type == InvestmentType.deposit;
+        Future<void> pickDepositDate({required bool start}) async {
+          final date = await showDatePicker(
+            context: context,
+            initialDate: start ? depositStart : depositMaturity,
+            firstDate: start
+                ? DateTime(1900)
+                : DateUtils.addDaysToDate(depositStart, 1),
+            lastDate: DateTime(2200, 12, start ? 30 : 31),
+          );
+          if (date == null || !context.mounted) return;
+          setState(() {
+            if (start) {
+              depositStart = date;
+              if (!depositMaturity.isAfter(date)) {
+                final next = _nextDepositMonth(date);
+                depositMaturity =
+                    next.year > 2200 ? DateTime(2200, 12, 31) : next;
+              }
+            } else {
+              depositMaturity = date;
+            }
+          });
+        }
+
         return SingleChildScrollView(
           padding: EdgeInsets.only(
             left: 20,
@@ -727,125 +801,187 @@ Future<void> showInvestmentDialog(
                                     overflow: TextOverflow.ellipsis)),
                           ])),
                   ],
-                  onChanged: (v) => setState(() => type = v ?? type),
+                  onChanged:
+                      saving ? null : (v) => setState(() => type = v ?? type),
                 ),
-                // Ticker untuk harga otomatis (crypto & saham).
-                if (type == InvestmentType.crypto ||
-                    type == InvestmentType.stock) ...[
+                if (isDeposit) ...[
                   const SizedBox(height: 12),
                   TextFormField(
-                    controller: tickerCtrl,
-                    textCapitalization: type == InvestmentType.stock
-                        ? TextCapitalization.characters
-                        : TextCapitalization.none,
+                    controller: depositPrincipal,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsInputFormatter()],
                     decoration: InputDecoration(
-                      labelText: type == InvestmentType.crypto
-                          ? l10n.tickerCryptoLabel
-                          : l10n.tickerStockLabel,
-                      hintText: type == InvestmentType.crypto
-                          ? l10n.tickerCryptoHint
-                          : l10n.tickerStockHint,
-                      helperText: type == InvestmentType.crypto
-                          ? l10n.tickerCryptoHelper
-                          : l10n.tickerStockHelper,
+                        labelText: l10n.depositPrincipal, prefixText: 'Rp '),
+                    validator: (value) {
+                      final amount = Fmt.tryParseInput(value ?? '');
+                      return amount == null || !amount.isFinite || amount <= 0
+                          ? l10n.invalidNumber
+                          : null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  for (final (controller, label) in [
+                    (depositRate, l10n.depositRate),
+                    (depositTax, l10n.depositTaxRate),
+                  ]) ...[
+                    TextFormField(
+                      controller: controller,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration:
+                          InputDecoration(labelText: label, suffixText: '%'),
+                      validator: (value) {
+                        final rate = _depositPercent(value ?? '');
+                        return rate == null ||
+                                !rate.isFinite ||
+                                rate < 0 ||
+                                rate > 100
+                            ? l10n.invalidNumber
+                            : null;
+                      },
                     ),
+                    const SizedBox(height: 12),
+                  ],
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    OutlinedButton.icon(
+                      onPressed:
+                          saving ? null : () => pickDepositDate(start: true),
+                      icon: const Icon(Icons.event_outlined),
+                      label: Text(
+                          '${l10n.depositStart} · ${Fmt.date(depositStart)}'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed:
+                          saving ? null : () => pickDepositDate(start: false),
+                      icon: const Icon(Icons.event_available_outlined),
+                      label: Text(
+                          '${l10n.depositMaturity} · ${Fmt.date(depositMaturity)}'),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text(l10n.depositTaxHint,
+                      style: Theme.of(context).textTheme.bodySmall),
+                ] else ...[
+                  // Ticker untuk harga otomatis (crypto & saham).
+                  if (type == InvestmentType.crypto ||
+                      type == InvestmentType.stock) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: tickerCtrl,
+                      textCapitalization: type == InvestmentType.stock
+                          ? TextCapitalization.characters
+                          : TextCapitalization.none,
+                      decoration: InputDecoration(
+                        labelText: type == InvestmentType.crypto
+                            ? l10n.tickerCryptoLabel
+                            : l10n.tickerStockLabel,
+                        hintText: type == InvestmentType.crypto
+                            ? l10n.tickerCryptoHint
+                            : l10n.tickerStockHint,
+                        helperText: type == InvestmentType.crypto
+                            ? l10n.tickerCryptoHelper
+                            : l10n.tickerStockHelper,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: qtyCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: type.tradedInLots
+                          ? l10n.qtyLotLabel
+                          : l10n.qtyUnitLabel,
+                      hintText: type.tradedInLots
+                          ? l10n.qtyLotHint
+                          : l10n.qtyUnitHint,
+                      helperText: type.tradedInLots
+                          ? l10n.qtyLotHelper(sharesPerLot.toString())
+                          : null,
+                    ),
+                    validator: _numValidator,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: buyCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                        labelText: type.tradedInLots
+                            ? l10n.buyLotLabel
+                            : l10n.buyUnitLabel,
+                        prefixText: 'Rp '),
+                    validator: _numValidator,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: nowCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: type.tradedInLots
+                          ? l10n.nowLotLabel
+                          : l10n.nowUnitLabel,
+                      prefixText: 'Rp ',
+                      suffixIcon: (type == InvestmentType.crypto ||
+                              type == InvestmentType.stock)
+                          ? (fetching
+                              ? const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2)),
+                                )
+                              : IconButton(
+                                  icon: const Icon(Icons.refresh),
+                                  tooltip: l10n.tooltipFetchPrice,
+                                  onPressed: () async {
+                                    final ticker = tickerCtrl.text.trim();
+                                    final messenger =
+                                        ScaffoldMessenger.of(context);
+                                    if (ticker.isEmpty) {
+                                      messenger.showSnackBar(SnackBar(
+                                          content:
+                                              Text(l10n.snackTickerEmpty)));
+                                      return;
+                                    }
+                                    setState(() => fetching = true);
+                                    final service =
+                                        ref.read(priceServiceProvider);
+                                    final result = await service.fetch(
+                                      Investment(
+                                        id: 'tmp',
+                                        name: nameCtrl.text.trim(),
+                                        type: type,
+                                        quantity: 0,
+                                        buyPrice: 0,
+                                        currentPrice: 0,
+                                        ticker: ticker,
+                                        updatedAt: DateTime.now(),
+                                      ),
+                                      AppLocalizations.of(context)!,
+                                    );
+                                    setState(() => fetching = false);
+                                    if (result.ok) {
+                                      nowCtrl.text = _trim(result.price);
+                                      messenger.showSnackBar(SnackBar(
+                                          content: Text(
+                                              '${l10n.snackPriceUpdated} ${Fmt.rupiah(result.price)}')));
+                                    } else {
+                                      messenger.showSnackBar(SnackBar(
+                                          content: Text(result.error ??
+                                              l10n.snackFailed)));
+                                    }
+                                  },
+                                ))
+                          : null,
+                    ),
+                    validator: _numValidator,
                   ),
                 ],
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: qtyCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: type.tradedInLots
-                        ? l10n.qtyLotLabel
-                        : l10n.qtyUnitLabel,
-                    hintText:
-                        type.tradedInLots ? l10n.qtyLotHint : l10n.qtyUnitHint,
-                    helperText: type.tradedInLots
-                        ? l10n.qtyLotHelper(sharesPerLot.toString())
-                        : null,
-                  ),
-                  validator: _numValidator,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: buyCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                      labelText: type.tradedInLots
-                          ? l10n.buyLotLabel
-                          : l10n.buyUnitLabel,
-                      prefixText: 'Rp '),
-                  validator: _numValidator,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: nowCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: type.tradedInLots
-                        ? l10n.nowLotLabel
-                        : l10n.nowUnitLabel,
-                    prefixText: 'Rp ',
-                    suffixIcon: (type == InvestmentType.crypto ||
-                            type == InvestmentType.stock)
-                        ? (fetching
-                            ? const Padding(
-                                padding: EdgeInsets.all(12),
-                                child: SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2)),
-                              )
-                            : IconButton(
-                                icon: const Icon(Icons.refresh),
-                                tooltip: l10n.tooltipFetchPrice,
-                                onPressed: () async {
-                                  final ticker = tickerCtrl.text.trim();
-                                  final messenger =
-                                      ScaffoldMessenger.of(context);
-                                  if (ticker.isEmpty) {
-                                    messenger.showSnackBar(SnackBar(
-                                        content: Text(l10n.snackTickerEmpty)));
-                                    return;
-                                  }
-                                  setState(() => fetching = true);
-                                  final service =
-                                      ref.read(priceServiceProvider);
-                                  final result = await service.fetch(
-                                    Investment(
-                                      id: 'tmp',
-                                      name: nameCtrl.text.trim(),
-                                      type: type,
-                                      quantity: 0,
-                                      buyPrice: 0,
-                                      currentPrice: 0,
-                                      ticker: ticker,
-                                      updatedAt: DateTime.now(),
-                                    ),
-                                    AppLocalizations.of(context)!,
-                                  );
-                                  setState(() => fetching = false);
-                                  if (result.ok) {
-                                    nowCtrl.text = _trim(result.price);
-                                    messenger.showSnackBar(SnackBar(
-                                        content: Text(
-                                            '${l10n.snackPriceUpdated} ${Fmt.rupiah(result.price)}')));
-                                  } else {
-                                    messenger.showSnackBar(SnackBar(
-                                        content: Text(
-                                            result.error ?? l10n.snackFailed)));
-                                  }
-                                },
-                              ))
-                        : null,
-                  ),
-                  validator: _numValidator,
-                ),
                 const SizedBox(height: 20),
                 Wrap(
                   alignment: WrapAlignment.end,
@@ -854,12 +990,14 @@ Future<void> showInvestmentDialog(
                   children: [
                     if (isEdit)
                       TextButton.icon(
-                        onPressed: () async {
-                          Navigator.pop(context);
-                          await ref
-                              .read(appStateProvider.notifier)
-                              .deleteInvestment(existing.id);
-                        },
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                Navigator.pop(context);
+                                await ref
+                                    .read(appStateProvider.notifier)
+                                    .deleteInvestment(existing.id);
+                              },
                         icon: Icon(Icons.delete_outline,
                             color: Theme.of(context).colorScheme.error),
                         label: Text(l10n.deleteLabel,
@@ -867,38 +1005,69 @@ Future<void> showInvestmentDialog(
                                 color: Theme.of(context).colorScheme.error)),
                       ),
                     FilledButton(
-                      onPressed: () {
-                        if (!formKey.currentState!.validate()) return;
-                        final qtyInput = double.parse(qtyCtrl.text.trim());
-                        // Saham diinput dalam lot; simpan sebagai lembar.
-                        final qty = type.tradedInLots
-                            ? qtyInput * sharesPerLot
-                            : qtyInput;
-                        final buy = double.parse(buyCtrl.text.trim());
-                        final now = double.parse(nowCtrl.text.trim());
-                        final ctrl = ref.read(appStateProvider.notifier);
-                        if (isEdit) {
-                          ctrl.updateInvestment(existing.copyWith(
-                            name: nameCtrl.text.trim(),
-                            type: type,
-                            quantity: qty,
-                            buyPrice: buy,
-                            currentPrice: now,
-                            ticker: tickerCtrl.text.trim(),
-                            updatedAt: DateTime.now(),
-                          ));
-                        } else {
-                          ctrl.addInvestment(
-                            name: nameCtrl.text.trim(),
-                            type: type,
-                            quantity: qty,
-                            buyPrice: buy,
-                            currentPrice: now,
-                            ticker: tickerCtrl.text.trim(),
-                          );
-                        }
-                        Navigator.pop(context);
-                      },
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              if (!formKey.currentState!.validate()) return;
+                              final terms = isDeposit
+                                  ? DepositTerms(
+                                      startDate: depositStart,
+                                      maturityDate: depositMaturity,
+                                      annualRate:
+                                          _depositPercent(depositRate.text)!,
+                                      taxRate:
+                                          _depositPercent(depositTax.text)!,
+                                    )
+                                  : null;
+                              if (terms?.isValid == false) return;
+                              final qtyInput = isDeposit
+                                  ? 1.0
+                                  : double.parse(qtyCtrl.text.trim());
+                              // Saham diinput dalam lot; simpan sebagai lembar.
+                              final qty = type.tradedInLots
+                                  ? qtyInput * sharesPerLot
+                                  : qtyInput;
+                              final buy = isDeposit
+                                  ? Fmt.tryParseInput(depositPrincipal.text)!
+                                  : double.parse(buyCtrl.text.trim());
+                              final now =
+                                  terms?.estimate(buy, DateTime.now()).value ??
+                                      double.parse(nowCtrl.text.trim());
+                              final ticker =
+                                  isDeposit ? '' : tickerCtrl.text.trim();
+                              final ctrl = ref.read(appStateProvider.notifier);
+                              setState(() => saving = true);
+                              try {
+                                if (isEdit) {
+                                  await ctrl.updateInvestment(existing.copyWith(
+                                    name: nameCtrl.text.trim(),
+                                    type: type,
+                                    quantity: qty,
+                                    buyPrice: buy,
+                                    currentPrice: now,
+                                    ticker: ticker,
+                                    deposit: terms,
+                                    updatedAt: DateTime.now(),
+                                  ));
+                                } else {
+                                  await ctrl.addInvestment(
+                                    name: nameCtrl.text.trim(),
+                                    type: type,
+                                    quantity: qty,
+                                    buyPrice: buy,
+                                    currentPrice: now,
+                                    ticker: ticker,
+                                    deposit: terms,
+                                  );
+                                }
+                                if (context.mounted) Navigator.pop(context);
+                              } catch (_) {
+                                if (!context.mounted) return;
+                                setState(() => saving = false);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(l10n.snackFailed)));
+                              }
+                            },
                       child: Text(isEdit ? l10n.saveButton : l10n.addButton),
                     ),
                   ],
@@ -910,6 +1079,16 @@ Future<void> showInvestmentDialog(
       },
     ),
   );
+}
+
+double? _depositPercent(String text) =>
+    double.tryParse(text.trim().replaceAll(',', '.'));
+
+DateTime _nextDepositMonth(DateTime date) {
+  final next = DateTime(date.year, date.month + 1);
+  final lastDay = DateUtils.getDaysInMonth(next.year, next.month);
+  return DateTime(
+      next.year, next.month, date.day > lastDay ? lastDay : date.day);
 }
 
 String _trim(double v) =>

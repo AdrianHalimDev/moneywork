@@ -33,6 +33,7 @@ class Account {
     required this.type,
     this.balance = 0,
     this.accountNumber = '',
+    this.institutionId,
     required this.createdAt,
   });
 
@@ -43,6 +44,7 @@ class Account {
 
   /// Nomor rekening / nomor HP e-wallet. Kosong untuk akun tunai.
   final String accountNumber;
+  final String? institutionId;
   final DateTime createdAt;
 
   Account copyWith({
@@ -50,6 +52,8 @@ class Account {
     AccountType? type,
     double? balance,
     String? accountNumber,
+    String? institutionId,
+    bool clearInstitution = false,
   }) {
     return Account(
       id: id,
@@ -57,6 +61,8 @@ class Account {
       type: type ?? this.type,
       balance: balance ?? this.balance,
       accountNumber: accountNumber ?? this.accountNumber,
+      institutionId:
+          clearInstitution ? null : institutionId ?? this.institutionId,
       createdAt: createdAt,
     );
   }
@@ -67,6 +73,7 @@ class Account {
         'type': type.name,
         'balance': balance,
         'accountNumber': accountNumber,
+        if (institutionId != null) 'institutionId': institutionId,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -76,6 +83,7 @@ class Account {
         type: AccountType.values.byName(json['type'] as String),
         balance: (json['balance'] as num).toDouble(),
         accountNumber: json['accountNumber'] as String? ?? '',
+        institutionId: json['institutionId'] as String?,
         createdAt: DateTime.parse(json['createdAt'] as String),
       );
 }

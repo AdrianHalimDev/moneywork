@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:moneywork/l10n/app_localizations.dart';
 
+import 'credit_card.dart';
+
 /// Jenis utang/kewajiban.
 enum DebtType {
   loan,
@@ -36,6 +38,7 @@ class Debt {
     required this.remaining,
     this.monthlyPayment = 0,
     this.dueDate,
+    this.cardSettings,
     required this.createdAt,
   });
 
@@ -45,6 +48,7 @@ class Debt {
   final double remaining;
   final double monthlyPayment;
   final DateTime? dueDate;
+  final CreditCardSettings? cardSettings;
   final DateTime createdAt;
 
   Debt copyWith({
@@ -54,6 +58,7 @@ class Debt {
     double? monthlyPayment,
     DateTime? dueDate,
     bool clearDueDate = false,
+    CreditCardSettings? cardSettings,
   }) {
     return Debt(
       id: id,
@@ -62,6 +67,7 @@ class Debt {
       remaining: remaining ?? this.remaining,
       monthlyPayment: monthlyPayment ?? this.monthlyPayment,
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
+      cardSettings: cardSettings ?? this.cardSettings,
       createdAt: createdAt,
     );
   }
@@ -73,6 +79,7 @@ class Debt {
         'remaining': remaining,
         'monthlyPayment': monthlyPayment,
         'dueDate': dueDate?.toIso8601String(),
+        if (cardSettings != null) 'cardSettings': cardSettings!.toJson(),
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -86,5 +93,9 @@ class Debt {
             ? null
             : DateTime.parse(json['dueDate'] as String),
         createdAt: DateTime.parse(json['createdAt'] as String),
+        cardSettings: json['cardSettings'] is Map<String, dynamic>
+            ? CreditCardSettings.fromJson(
+                json['cardSettings'] as Map<String, dynamic>)
+            : null,
       );
 }
