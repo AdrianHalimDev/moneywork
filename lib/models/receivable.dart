@@ -12,6 +12,7 @@ class Receivable {
     required this.remaining,
     this.note = '',
     this.dueDate,
+    this.linkedCardPurchaseId,
     required this.createdAt,
   });
 
@@ -20,6 +21,7 @@ class Receivable {
   final double remaining;
   final String note;
   final DateTime? dueDate;
+  final String? linkedCardPurchaseId;
   final DateTime createdAt;
 
   IconData get icon => Icons.person_outline;
@@ -30,6 +32,7 @@ class Receivable {
     String? note,
     DateTime? dueDate,
     bool clearDueDate = false,
+    bool clearLinkedCardPurchase = false,
   }) {
     return Receivable(
       id: id,
@@ -37,6 +40,8 @@ class Receivable {
       remaining: remaining ?? this.remaining,
       note: note ?? this.note,
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
+      linkedCardPurchaseId:
+          clearLinkedCardPurchase ? null : linkedCardPurchaseId,
       createdAt: createdAt,
     );
   }
@@ -47,6 +52,8 @@ class Receivable {
         'remaining': remaining,
         'note': note,
         'dueDate': dueDate?.toIso8601String(),
+        if (linkedCardPurchaseId != null)
+          'linkedCardPurchaseId': linkedCardPurchaseId,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -58,6 +65,7 @@ class Receivable {
         dueDate: json['dueDate'] == null
             ? null
             : DateTime.parse(json['dueDate'] as String),
+        linkedCardPurchaseId: json['linkedCardPurchaseId'] as String?,
         createdAt: DateTime.parse(json['createdAt'] as String),
       );
 

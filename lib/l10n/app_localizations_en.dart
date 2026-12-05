@@ -980,6 +980,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fundFromAccountLabel => 'I am paying from account';
 
   @override
+  String get expenseFundingSource => 'Funding source';
+
+  @override
   String get doNotDeductBalance => '— Do not deduct balance';
 
   @override
@@ -992,6 +995,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get totalReceivableRecorded => 'Total receivable recorded';
+
+  @override
+  String get splitCardTotal => 'Total card purchase';
+
+  @override
+  String get splitCardIncompleteShares =>
+      'Name each friend with a share and check that all shares add up to the bill total.';
+
+  @override
+  String splitCardSaved(String amount, String receivables) {
+    return 'Card purchase of $amount and receivables of $receivables saved.';
+  }
 
   @override
   String receivableSavedDeducted(String count, String amount) {
@@ -2077,6 +2092,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiptSaveAsTransaction => 'Save as Transaction';
 
   @override
+  String get receiptFundingTitle => 'Receipt payment source';
+
+  @override
+  String get receiptNoFundingSources =>
+      'Add a cash account, bank account, e-wallet, or credit card to save this receipt.';
+
+  @override
   String get receiptSplitBill => 'Split Bill';
 
   @override
@@ -2512,6 +2534,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This purchase and any installment schedule will be deleted. The bill and available credit will be recalculated.';
 
   @override
+  String get creditDeleteSplitPurchaseHint =>
+      'Linked split bill receivables will also be removed once recorded repayments have been reversed.';
+
+  @override
+  String get creditGroupSplitReceivableHint =>
+      'Split bill receivables from this group stay available under Receivables.';
+
+  @override
   String get creditHistoryChanged =>
       'The transaction has changed. Reopen it to see the latest details.';
 
@@ -2750,6 +2780,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get depositPayoutDate => 'Redemption date';
+
+  @override
+  String get depositEarlyInterestLabel => 'Early redemption interest';
+
+  @override
+  String get depositEarlyInterestPaid => 'Interest paid';
+
+  @override
+  String get depositEarlyInterestUnpaid => 'Interest unpaid';
+
+  @override
+  String get depositLatestPlacementPrincipal =>
+      'Principal from the latest placement';
 
   @override
   String get depositPayoutAccount => 'Recipient account';

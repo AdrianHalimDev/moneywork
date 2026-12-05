@@ -176,9 +176,12 @@ class _DepositPayoutFormState extends ConsumerState<_DepositPayoutForm> {
   String? _transactionId;
   String? _error;
   bool _saving = false;
+  bool _includeEarlyInterest = true;
   bool _manualAmount = false;
 
   DepositTerms get _terms => widget.deposit.deposit!;
+  bool get _isEarly => _terms.isBeforeMaturity(_date);
+  bool get _principalOnly => _isEarly && !_includeEarlyInterest;
 
   @override
   void initState() {
@@ -190,7 +193,20 @@ class _DepositPayoutFormState extends ConsumerState<_DepositPayoutForm> {
   }
 
   double get _estimate =>
-      widget.deposit.cost + _terms.interestDue(widget.deposit.cost, _date);
+      widget.deposit.cost +
+      (_principalOnly ? 0 : _terms.interestDue(widget.deposit.cost, _date));
+
+  // Read the original value for principal-only withdrawals so the ledger
+  // keeps its precision even if the number formatter rounds the display.
+  double? get _payoutAmount =>
+      _principalOnly ? widget.deposit.cost : Fmt.tryParseInput(_amount.text);
+
+  void _resetEstimate() {
+    _manualAmount = false;
+    _transactionId = null;
+    _error = null;
+    _amount.text = Fmt.groupInput(_estimate);
+  }
 
   @override
   void dispose() {
@@ -206,7 +222,7 @@ class _DepositPayoutFormState extends ConsumerState<_DepositPayoutForm> {
     final accountId = accounts.any((item) => item.id == _accountId)
         ? _accountId
         : accounts.firstOrNull?.id;
-    final amount = Fmt.tryParseInput(_amount.text);
+    final amount = _payoutAmount;
     final candidates = accountId == null || amount == null
         ? <Transaction>[]
         : state!.transactions
@@ -235,6 +251,33 @@ class _DepositPayoutFormState extends ConsumerState<_DepositPayoutForm> {
                 icon: const Icon(Icons.event_outlined),
                 label: Text('${l10n.depositPayoutDate} · ${Fmt.date(_date)}'),
               ),
+              if (_isEarly) ...[
+                const SizedBox(height: 12),
+                Text(l10n.depositEarlyInterestLabel,
+                    style: Theme.of(context).textTheme.labelLarge),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final paid in [true, false])
+                      ChoiceChip(
+                        label: Text(paid
+                            ? l10n.depositEarlyInterestPaid
+                            : l10n.depositEarlyInterestUnpaid),
+                        selected: paid == _includeEarlyInterest,
+                        onSelected: _saving
+                            ? null
+                            : (selected) {
+                                if (!selected) return;
+                                setState(() {
+                                  _includeEarlyInterest = paid;
+                                  _resetEstimate();
+                                });
+                              },
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: ValueKey(accountId),
@@ -260,20 +303,24 @@ class _DepositPayoutFormState extends ConsumerState<_DepositPayoutForm> {
               TextFormField(
                 controller: _amount,
                 enabled: !_saving,
+                readOnly: _principalOnly,
                 keyboardType: TextInputType.number,
                 inputFormatters: [ThousandsInputFormatter()],
                 decoration: InputDecoration(
                   labelText: l10n.depositActualPayout,
                   prefixText: 'Rp ',
-                  helperText:
-                      '${l10n.depositPayout} · ${formatVisibleMoney(ref, _estimate)}',
+                  helperText: _principalOnly
+                      ? '${l10n.depositLatestPlacementPrincipal} · ${Fmt.date(_terms.startDate)}'
+                      : '${l10n.depositPayout} · ${formatVisibleMoney(ref, _estimate)}',
+                  helperMaxLines: 2,
                 ),
                 onChanged: (_) => setState(() {
                   _manualAmount = true;
                   _transactionId = null;
+                  _error = null;
                 }),
-                validator: (value) {
-                  final number = Fmt.tryParseInput(value ?? '');
+                validator: (_) {
+                  final number = _payoutAmount;
                   return number == null || !number.isFinite || number <= 0
                       ? l10n.invalidNumber
                       : null;
@@ -340,11 +387,15 @@ class _DepositPayoutFormState extends ConsumerState<_DepositPayoutForm> {
       firstDate: DateUtils.dateOnly(_terms.startDate),
       lastDate: DateUtils.dateOnly(DateTime.now()),
     );
-    if (date == null || !mounted) return;
+    if (date == null || !mounted || DateUtils.isSameDay(_date, date)) return;
     setState(() {
+      final wasPrincipalOnly = _principalOnly;
       _date = date;
       _transactionId = null;
-      if (!_manualAmount) _amount.text = Fmt.groupInput(_estimate);
+      _error = null;
+      if (!_manualAmount || wasPrincipalOnly != _principalOnly) {
+        _resetEstimate();
+      }
     });
   }
 
@@ -361,7 +412,8 @@ class _DepositPayoutFormState extends ConsumerState<_DepositPayoutForm> {
             investmentId: widget.deposit.id,
             accountId: accountId,
             date: _date,
-            amount: Fmt.tryParseInput(_amount.text)!,
+            amount: _payoutAmount!,
+            includeEarlyInterest: !_principalOnly,
             existingTransactionId: match,
           );
     } on StateError catch (error) {

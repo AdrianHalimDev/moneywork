@@ -574,6 +574,10 @@ class _DeleteCreditGroupButtonState
     final group = widget.group;
     final data = ref.read(appStateProvider).valueOrNull;
     if (data == null) return;
+    final purchaseIds =
+        data.purchasesFor(group.id).map((item) => item.id).toSet();
+    final hasSplitReceivables = data.receivables
+        .any((item) => purchaseIds.contains(item.linkedCardPurchaseId));
     final messenger = ScaffoldMessenger.of(context);
     final confirmed = await confirmCardRemoval(
       context,
@@ -583,6 +587,7 @@ class _DeleteCreditGroupButtonState
         l10n.creditGroupDeleteDescription,
         if (data.hasCreditCardHistory(group.id))
           l10n.creditGroupDeleteHistoryHint,
+        if (hasSplitReceivables) l10n.creditGroupSplitReceivableHint,
         if (group.remaining > 0) l10n.creditGroupDeleteOutstandingHint,
       ].join('\n\n'),
     );
@@ -821,9 +826,20 @@ class _PurchaseTile extends ConsumerWidget {
                 case _PurchaseAction.assign:
                   await showAssignPurchaseCard(context, card, purchase);
                 case _PurchaseAction.delete:
+                  final relatedReceivable = ref
+                          .read(appStateProvider)
+                          .valueOrNull
+                          ?.receivables
+                          .any((item) =>
+                              item.linkedCardPurchaseId == purchase.id) ??
+                      false;
                   if (!await confirmCardRemoval(
                           context, l10n.creditDeletePurchase,
-                          description: l10n.creditDeletePurchaseHint) ||
+                          description: [
+                            l10n.creditDeletePurchaseHint,
+                            if (relatedReceivable)
+                              l10n.creditDeleteSplitPurchaseHint,
+                          ].join('\n\n')) ||
                       !context.mounted) {
                     return;
                   }

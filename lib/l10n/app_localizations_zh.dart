@@ -960,6 +960,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fundFromAccountLabel => '我从账户垫付';
 
   @override
+  String get expenseFundingSource => '付款来源';
+
+  @override
   String get doNotDeductBalance => '— 不扣除余额';
 
   @override
@@ -972,6 +975,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get totalReceivableRecorded => '记录的应收总额';
+
+  @override
+  String get splitCardTotal => '信用卡消费总额';
+
+  @override
+  String get splitCardIncompleteShares => '请填写每位分摊费用的朋友姓名，并确认各人的分摊金额合计等于账单总额。';
+
+  @override
+  String splitCardSaved(String amount, String receivables) {
+    return '已保存 $amount 的信用卡消费及 $receivables 的应收款项。';
+  }
 
   @override
   String receivableSavedDeducted(String count, String amount) {
@@ -2024,6 +2038,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiptSaveAsTransaction => '保存为交易';
 
   @override
+  String get receiptFundingTitle => '收据的付款来源';
+
+  @override
+  String get receiptNoFundingSources => '添加现金账户、银行账户、电子钱包或信用卡以保存这张收据。';
+
+  @override
   String get receiptSplitBill => '分账';
 
   @override
@@ -2432,6 +2452,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get creditDeletePurchaseHint => '此消费及其分期计划（如有）将被删除，账单和可用额度将重新计算。';
 
   @override
+  String get creditDeleteSplitPurchaseHint => '撤销已记录的还款后，关联的分账应收款也会被删除。';
+
+  @override
+  String get creditGroupSplitReceivableHint => '此额度组的分账应收款仍保留在应收款中。';
+
+  @override
   String get creditHistoryChanged => '交易已更改。请重新打开以查看最新信息。';
 
   @override
@@ -2656,6 +2682,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get depositPayoutDate => '赎回日期';
+
+  @override
+  String get depositEarlyInterestLabel => '提前赎回利息';
+
+  @override
+  String get depositEarlyInterestPaid => '支付利息';
+
+  @override
+  String get depositEarlyInterestUnpaid => '不支付利息';
+
+  @override
+  String get depositLatestPlacementPrincipal => '最近一期存入的本金';
 
   @override
   String get depositPayoutAccount => '收款账户';

@@ -20,6 +20,7 @@ Future<void> showFocusTransactionEditor(
   double? prefilledAmount,
   Transaction? existing,
   String? initialAccountId,
+  List<Account>? allowedSourceAccounts,
   TxType initialType = TxType.expense,
 }) async {
   final l10n = AppLocalizations.of(context)!;
@@ -29,7 +30,8 @@ Future<void> showFocusTransactionEditor(
     ));
     return;
   }
-  if (state.orderedAccounts.isEmpty) {
+  final sourceAccounts = allowedSourceAccounts ?? state.orderedAccounts;
+  if (sourceAccounts.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(l10n.transactionNoAccounts),
     ));
@@ -38,6 +40,7 @@ Future<void> showFocusTransactionEditor(
   final desktop = MediaQuery.sizeOf(context).width >= 840;
   Widget editor() => _TransactionEditor(
         state: state,
+        sourceAccounts: sourceAccounts,
         prefilledAmount: prefilledAmount,
         existing: existing,
         initialAccountId: initialAccountId,
@@ -88,6 +91,7 @@ Future<void> showFocusTransactionEditor(
 class _TransactionEditor extends ConsumerStatefulWidget {
   const _TransactionEditor({
     required this.state,
+    required this.sourceAccounts,
     required this.desktop,
     this.prefilledAmount,
     this.existing,
@@ -96,6 +100,7 @@ class _TransactionEditor extends ConsumerStatefulWidget {
   });
 
   final AppState state;
+  final List<Account> sourceAccounts;
   final bool desktop;
   final double? prefilledAmount;
   final Transaction? existing;
@@ -124,9 +129,10 @@ class _TransactionEditorState extends ConsumerState<_TransactionEditor> {
 
   bool get _isEdit => widget.existing != null;
   List<Account> get _accounts => widget.state.orderedAccounts;
-  Account get _source => _accounts.firstWhere(
+  List<Account> get _sourceAccounts => widget.sourceAccounts;
+  Account get _source => _sourceAccounts.firstWhere(
         (account) => account.id == _sourceId,
-        orElse: () => _accounts.first,
+        orElse: () => _sourceAccounts.first,
       );
   double get _amountValue => Fmt.tryParseInput(_amount.text) ?? 0;
   double get _feeValue => _type == TxType.transfer && _useFee
@@ -152,9 +158,9 @@ class _TransactionEditorState extends ConsumerState<_TransactionEditor> {
     _useFee = existingFee > 0;
     _type = existing?.type ?? widget.initialType;
     _sourceId = existing?.accountId ??
-        (_accounts.any((account) => account.id == widget.initialAccountId)
+        (_sourceAccounts.any((account) => account.id == widget.initialAccountId)
             ? widget.initialAccountId!
-            : _accounts.first.id);
+            : _sourceAccounts.first.id);
     _destinationId = existing?.toAccountId;
     _ensureDestination();
     _date = existing?.date ?? DateTime.now();
@@ -374,12 +380,12 @@ class _TransactionEditorState extends ConsumerState<_TransactionEditor> {
                     : l10n.accountLabel,
               ),
               items: [
-                for (final account in _accounts)
+                for (final account in _sourceAccounts)
                   DropdownMenuItem(
                     value: account.id,
                     child: AccountLabel(account),
                   ),
-                if (!_accounts.any((account) => account.id == _sourceId))
+                if (!_sourceAccounts.any((account) => account.id == _sourceId))
                   DropdownMenuItem(value: _sourceId, child: Text(_sourceId)),
               ],
               onChanged: _isEdit || _saving

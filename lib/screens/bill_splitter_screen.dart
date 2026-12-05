@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../data/app_controller.dart';
 import '../services/bill_share_formatter.dart';
 import '../services/bill_splitter.dart';
+import '../widgets/expense_funding_picker.dart';
 import 'receipt_assign_screen.dart';
 
 /// Kalkulator split bill: bagi tagihan makan bareng + PPN + service + diskon,
@@ -60,6 +61,7 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
 
   // Diskon dibagi rata ke tiap orang (true) atau proporsional ke pesanan.
   bool _splitDiscountEvenly = true;
+  bool _savingSplitBill = false;
 
   @override
   void initState() {
@@ -321,43 +323,113 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
   }
 
   Future<void> _saveToReceivables(BillResult result) async {
-    // Nama yang ditandai sebagai diri sendiri (owner) tidak dipiutangkan.
-    final ownerNames = _people
-        .where((p) => p.isOwner)
-        .map((p) => p.nameCtrl.text.trim())
-        .toSet();
-
-    // Tagihan orang lain: punya nama, > 0, dan bukan owner.
-    final valid = result.shares
-        .where((s) =>
-            s.name.isNotEmpty && s.total > 0 && !ownerNames.contains(s.name))
-        .toList();
-    if (valid.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(AppLocalizations.of(context)!.noOtherBillsToSave)));
+    if (_savingSplitBill) return;
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final friends = <BillShare>[];
+    var ownerShare = 0.0;
+    for (final (index, share) in result.shares.indexed) {
+      if (_people[index].isOwner) {
+        ownerShare += share.total;
+      } else if (share.name.isNotEmpty && share.total > 0) {
+        friends.add(share);
+      }
+    }
+    if (friends.isEmpty) {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.noOtherBillsToSave)));
       return;
     }
+    final shares = [
+      for (final share in friends) (name: share.name, amount: share.total)
+    ];
+    final friendsTotal =
+        friends.fold<double>(0, (sum, item) => sum + item.total);
+    final total = result.grandTotal.round();
+    final canChargeFullBill =
+        ownerShare >= 0 && friendsTotal + ownerShare == total;
+    setState(() => _savingSplitBill = true);
+    try {
+      final state = await ref.read(appStateProvider.future);
+      if (!mounted) return;
+      final selected = await _chooseSplitFunding(
+        sources: expenseFundingSources(state),
+        friends: friends,
+        ownerShare: ownerShare,
+        friendsTotal: friendsTotal,
+        total: total,
+        canChargeFullBill: canChargeFullBill,
+      );
+      if (selected == null || !mounted) return;
 
-    // Total bagian kita sendiri (akan jadi pengeluaran bila ada sumber dana).
-    final ownerShare = result.shares
-        .where((s) => ownerNames.contains(s.name))
-        .fold<double>(0, (sum, s) => sum + s.total);
-    final friendsTotal = valid.fold<double>(0, (sum, s) => sum + s.total);
+      final controller = ref.read(appStateProvider.notifier);
+      final source = selected.source;
+      final group = source?.group;
+      final account = source?.account;
+      final String? error;
+      final String success;
+      if (group != null) {
+        error = await controller.splitBillCardPayment(
+          cardId: group.id,
+          physicalCardId: source?.physicalCard?.id,
+          amount: total,
+          shares: shares,
+          ownerShare: ownerShare,
+        );
+        success =
+            l10n.splitCardSaved(Fmt.rupiah(total), Fmt.rupiah(friendsTotal));
+      } else if (account != null) {
+        error = await controller.splitBillPayment(
+          fundingAccountId: account.id,
+          shares: shares,
+          ownerShare: ownerShare,
+        );
+        success = l10n.receivableSavedDeducted(
+            friends.length.toString(), Fmt.rupiah(friendsTotal + ownerShare));
+      } else {
+        final note = '${l10n.splitBillNotePrefix} ${Fmt.date(DateTime.now())}';
+        for (final friend in friends) {
+          await controller.addReceivable(
+            personName: friend.name,
+            remaining: friend.total,
+            note: note,
+          );
+        }
+        error = null;
+        success = l10n.receivableSavedOnly(friends.length.toString());
+      }
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(error ?? success)));
+      if (error == null) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.snackFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _savingSplitBill = false);
+    }
+  }
 
-    final accounts =
-        ref.read(appStateProvider).valueOrNull?.orderedAccounts ?? const [];
-    // Default: potong dari rekening pertama bila ada.
-    String? fundingId = accounts.isNotEmpty ? accounts.first.id : null;
-
-    final selected = await showModalBottomSheet<bool>(
+  Future<({ExpenseFundingSource? source})?> _chooseSplitFunding({
+    required List<ExpenseFundingSource> sources,
+    required List<BillShare> friends,
+    required double ownerShare,
+    required double friendsTotal,
+    required int total,
+    required bool canChargeFullBill,
+  }) {
+    var funding = sources.where((source) => source.account != null).firstOrNull;
+    var confirmed = false;
+    return showModalBottomSheet<({ExpenseFundingSource? source})>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheet) {
-          final deduct =
-              fundingId != null ? friendsTotal + ownerShare : friendsTotal;
-          return Padding(
+          final l10n = AppLocalizations.of(context)!;
+          final isCard = funding?.group != null;
+          final canSave = !isCard || canChargeFullBill;
+          return SingleChildScrollView(
             padding: EdgeInsets.only(
               left: 20,
               right: 20,
@@ -368,54 +440,26 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(AppLocalizations.of(context)!.saveSplitBillTitle,
+                Text(l10n.saveSplitBillTitle,
                     style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 12),
-                Text(AppLocalizations.of(context)!.friendBillsLabel,
+                Text(l10n.friendBillsLabel,
                     style: Theme.of(context).textTheme.labelLarge),
                 const SizedBox(height: 4),
-                for (final s in valid)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(s.name),
-                        Text(Fmt.rupiah(s.total),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600)),
-                      ],
-                    ),
-                  ),
+                for (final friend in friends)
+                  _summaryRow(friend.name, friend.total),
                 if (ownerShare > 0) ...[
                   const Divider(),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(AppLocalizations.of(context)!.myShareLabel),
-                      Text(Fmt.rupiah(ownerShare)),
-                    ],
-                  ),
+                  _summaryRow(l10n.myShareLabel, ownerShare),
                 ],
                 const SizedBox(height: 16),
-                if (accounts.isNotEmpty)
-                  DropdownButtonFormField<String?>(
-                    initialValue: fundingId,
-                    decoration: InputDecoration(
-                        labelText:
-                            AppLocalizations.of(context)!.fundFromAccountLabel),
-                    items: [
-                      DropdownMenuItem(
-                          value: null,
-                          child: Text(AppLocalizations.of(context)!
-                              .doNotDeductBalance)),
-                      for (final a in accounts)
-                        DropdownMenuItem(
-                            value: a.id,
-                            child:
-                                Text('${a.name} · ${Fmt.rupiah(a.balance)}')),
-                    ],
-                    onChanged: (v) => setSheet(() => fundingId = v),
+                if (sources.isNotEmpty)
+                  ExpenseFundingPicker(
+                    key: const ValueKey('split-bill-funding'),
+                    sources: sources,
+                    value: funding,
+                    allowNone: true,
+                    onChanged: (value) => setSheet(() => funding = value),
                   ),
                 const SizedBox(height: 12),
                 Container(
@@ -425,26 +469,41 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
                     color: AppTheme.expense.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Column(
                     children: [
-                      Text(fundingId != null
-                          ? AppLocalizations.of(context)!.totalOutFromAccount
-                          : AppLocalizations.of(context)!
-                              .totalReceivableRecorded),
-                      Text(Fmt.rupiah(deduct),
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.expense)),
+                      if (isCard)
+                        _summaryRow(l10n.splitCardTotal, total.toDouble(),
+                            bold: true),
+                      if (funding?.account != null)
+                        _summaryRow(
+                            l10n.totalOutFromAccount, friendsTotal + ownerShare,
+                            bold: true)
+                      else
+                        _summaryRow(l10n.totalReceivableRecorded, friendsTotal,
+                            bold: !isCard),
                     ],
                   ),
                 ),
+                if (!canSave)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(l10n.splitCardIncompleteShares,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error)),
+                  ),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: Text(AppLocalizations.of(context)!.saveButton),
+                    key: const ValueKey('split-bill-confirm-save'),
+                    onPressed: canSave
+                        ? () {
+                            if (confirmed) return;
+                            confirmed = true;
+                            Navigator.pop(context, (source: funding));
+                          }
+                        : null,
+                    child: Text(l10n.saveButton),
                   ),
                 ),
               ],
@@ -453,45 +512,6 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
         },
       ),
     );
-
-    if (selected != true || !mounted) return;
-
-    final l10n = AppLocalizations.of(context)!;
-    final ctrl = ref.read(appStateProvider.notifier);
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
-
-    if (fundingId != null) {
-      // Talangi dari rekening: teman jadi piutang+talangan, bagian sendiri
-      // jadi pengeluaran. Atomik.
-      final error = await ctrl.splitBillPayment(
-        fundingAccountId: fundingId!,
-        shares: [for (final s in valid) (name: s.name, amount: s.total)],
-        ownerShare: ownerShare,
-      );
-      if (!mounted) return;
-      if (error != null) {
-        messenger.showSnackBar(SnackBar(content: Text(error)));
-        return;
-      }
-      messenger.showSnackBar(SnackBar(
-          content: Text(l10n.receivableSavedDeducted(valid.length.toString(),
-              Fmt.rupiah(friendsTotal + ownerShare)))));
-    } else {
-      // Tanpa sumber dana: catat piutang teman saja (saldo tidak berubah).
-      final note = '${l10n.splitBillNotePrefix} ${Fmt.date(DateTime.now())}';
-      for (final s in valid) {
-        await ctrl.addReceivable(
-          personName: s.name,
-          remaining: s.total,
-          note: note,
-        );
-      }
-      if (!mounted) return;
-      messenger.showSnackBar(SnackBar(
-          content: Text(l10n.receivableSavedOnly(valid.length.toString()))));
-    }
-    navigator.pop();
   }
 
   @override
@@ -611,8 +631,10 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
               children: [
                 const Icon(Icons.groups_outlined, size: 20),
                 const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.sharedItemsLabel,
-                    style: Theme.of(context).textTheme.titleSmall),
+                Expanded(
+                  child: Text(AppLocalizations.of(context)!.sharedItemsLabel,
+                      style: Theme.of(context).textTheme.titleSmall),
+                ),
               ],
             ),
             for (final item in _shared)
@@ -840,7 +862,7 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: result.grandTotal > 0
+                onPressed: result.grandTotal > 0 && !_savingSplitBill
                     ? () => _saveToReceivables(result)
                     : null,
                 icon: const Icon(Icons.save_alt),
@@ -861,7 +883,8 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: style),
+          Expanded(child: Text(label, style: style)),
+          const SizedBox(width: 8),
           Text(Fmt.rupiah(value), style: style),
         ],
       ),

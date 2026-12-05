@@ -473,6 +473,7 @@
   "friendBillsLabel": "Tagihan teman (jadi piutang):",
   "myShareLabel": "Bagian saya",
   "fundFromAccountLabel": "Saya menalangi dari rekening",
+  "expenseFundingSource": "Sumber dana",
   "doNotDeductBalance": "— Jangan potong saldo",
   "personLabel": "Orang {number}",
   "@personLabel": {
@@ -484,6 +485,15 @@
   },
   "totalOutFromAccount": "Total keluar dari rekening",
   "totalReceivableRecorded": "Total piutang dicatat",
+  "splitCardTotal": "Total belanja kartu",
+  "splitCardIncompleteShares": "Isi nama teman yang memiliki bagian tagihan dan pastikan jumlah semua bagian sesuai total tagihan.",
+  "splitCardSaved": "Belanja kartu {amount} dan piutang {receivables} tersimpan.",
+  "@splitCardSaved": {
+    "placeholders": {
+      "amount": { "type": "String" },
+      "receivables": { "type": "String" }
+    }
+  },
   "receivableSavedDeducted": "{count} piutang dicatat, saldo dipotong {amount}.",
   "@receivableSavedDeducted": {
     "placeholders": {
@@ -1112,6 +1122,8 @@
   "receiptGrandTotalPaper": "Grand Total (Kertas)",
   "receiptGrandTotalCalc": "Grand Total (Terhitung)",
   "receiptSaveAsTransaction": "Simpan sbg Transaksi",
+  "receiptFundingTitle": "Sumber pembayaran struk",
+  "receiptNoFundingSources": "Tambahkan rekening kas, bank, dompet digital, atau kartu kredit untuk menyimpan struk.",
   "receiptSplitBill": "Split Bill",
   "receiptScanning": "Memindai bon...",
   "receiptScanFailed": "Gagal memindai bon",
@@ -1267,6 +1279,8 @@
   "creditPaidEditHint": "Setelah ada pembayaran, kamu masih bisa mengubah keterangan dan kartu yang dipakai.",
   "creditDeletePurchase": "Hapus catatan belanja?",
   "creditDeletePurchaseHint": "Belanja ini beserta jadwal cicilannya jika ada akan dihapus. Tagihan dan sisa limit akan dihitung ulang.",
+  "creditDeleteSplitPurchaseHint": "Piutang Split Bill yang tertaut juga akan dihapus setelah penerimaan yang tercatat dibatalkan.",
+  "creditGroupSplitReceivableHint": "Piutang Split Bill dari grup ini akan tetap tersimpan di menu Piutang.",
   "creditHistoryChanged": "Transaksi sudah berubah. Buka kembali untuk melihat data terbaru.",
   "creditDeleteCard": "Hapus kartu ini?",
   "creditSaveError": "Perubahan kartu belum tersimpan. Coba lagi.",
@@ -1342,6 +1356,10 @@
   "redeemedDeposits": "Riwayat pencairan deposito",
   "depositActualPayout": "Dana aktual diterima",
   "depositPayoutDate": "Tanggal pencairan",
+  "depositEarlyInterestLabel": "Bunga pencairan awal",
+  "depositEarlyInterestPaid": "Bunga dibayar",
+  "depositEarlyInterestUnpaid": "Bunga tidak dibayar",
+  "depositLatestPlacementPrincipal": "Pokok pada penempatan terakhir",
   "depositPayoutAccount": "Rekening tujuan",
   "depositCreatePayout": "Catat pencairan baru",
   "depositLinkPayout": "Tautkan transaksi dari riwayat",

@@ -1651,11 +1651,13 @@ class AppController extends AsyncNotifier<AppState> {
 
   /// Finalize a deposit using the net amount actually received from the bank.
   /// An existing transaction may be linked when it already records the payout.
+  /// Early withdrawals without interest must equal the current term's principal.
   Future<String?> redeemDeposit({
     required String investmentId,
     required String accountId,
     required DateTime date,
     required double amount,
+    bool includeEarlyInterest = true,
     String? existingTransactionId,
   }) async {
     final current = _current;
@@ -1671,6 +1673,12 @@ class AppController extends AsyncNotifier<AppState> {
         !amount.isFinite ||
         amount <= 0) {
       return 'Periksa tanggal dan jumlah pencairan.';
+    }
+    if (terms.isBeforeMaturity(day) &&
+        !includeEarlyInterest &&
+        amount != investment.cost) {
+      return 'Nominal pencairan tanpa bunga harus sama dengan pokok pada '
+          'penempatan terakhir. Buka kembali pencairan untuk memuat pokok terbaru.';
     }
     final existing = current.transactions
         .firstWhereOrNull((tx) => tx.id == existingTransactionId);
@@ -2077,11 +2085,19 @@ class AppController extends AsyncNotifier<AppState> {
     if (!identical(_managedCard(id), confirmedGroup)) return false;
 
     final current = _current;
+    final purchaseIds = current.purchasesFor(id).map((item) => item.id).toSet();
     final next = current.copyWith(
       debts: current.debts.where((debt) => debt.id != id).toList(),
       cardPurchases: current.cardPurchases
           .where((purchase) => purchase.cardId != id)
           .toList(),
+      receivables: [
+        for (final receivable in current.receivables)
+          if (purchaseIds.contains(receivable.linkedCardPurchaseId))
+            receivable.copyWith(clearLinkedCardPurchase: true)
+          else
+            receivable,
+      ],
       transactions: [
         for (final transaction in current.transactions)
           if (transaction.linkedDebtId == id)
@@ -2298,6 +2314,10 @@ class AppController extends AsyncNotifier<AppState> {
               original.date != date ||
               !sameBooking);
       if (error != null) return error;
+      if (amount < original.principal &&
+          amount < _splitReceivablesTotal(original.id)) {
+        return 'Nominal kartu tidak boleh kurang dari bagian teman pada Split Bill.';
+      }
     }
     final regularBill = sameBooking
         ? original.regularBill
@@ -2445,8 +2465,36 @@ class AppController extends AsyncNotifier<AppState> {
     if (card == null) return 'Kartu kredit tidak ditemukan.';
     final error = _canChangePurchase(card, purchase);
     if (error != null) return error;
-    await _replacePurchase(card, purchase, null);
+    final current = _current;
+    final related = current.receivables
+        .where((item) => item.linkedCardPurchaseId == purchase.id)
+        .map((item) => item.id)
+        .toSet();
+    if (current.transactions
+        .any((tx) => related.contains(tx.linkedReceivableId))) {
+      return 'Batalkan penerimaan piutang Split Bill sebelum menghapus belanja kartu ini.';
+    }
+    await _replacePurchase(card, purchase, null,
+        receivables: related.isEmpty
+            ? null
+            : current.receivables
+                .where((item) => !related.contains(item.id))
+                .toList());
     return null;
+  }
+
+  double _splitReceivablesTotal(String purchaseId) {
+    final current = _current;
+    final linked = current.receivables
+        .where((item) => item.linkedCardPurchaseId == purchaseId)
+        .toList();
+    if (linked.isEmpty) return 0;
+    final ids = linked.map((item) => item.id).toSet();
+    final received = current.transactions
+        .where((tx) => ids.contains(tx.linkedReceivableId))
+        .fold<double>(0, (sum, tx) => sum + tx.amount);
+    return received +
+        linked.fold<double>(0, (sum, item) => sum + item.remaining);
   }
 
   String? _canChangePurchase(Debt card, CardPurchase purchase,
@@ -2467,7 +2515,8 @@ class AppController extends AsyncNotifier<AppState> {
   }
 
   Future<void> _replacePurchase(
-      Debt card, CardPurchase? old, CardPurchase? next) {
+      Debt card, CardPurchase? old, CardPurchase? next,
+      {List<Receivable>? receivables}) {
     return _saveCard(
       card.copyWith(
           remaining: card.remaining + ((next?.total ?? 0) - (old?.total ?? 0))),
@@ -2476,19 +2525,24 @@ class AppController extends AsyncNotifier<AppState> {
           if (row.id != old?.id) row,
         if (next != null) next,
       ],
+      receivables: receivables,
     );
   }
 
-  Future<void> _saveCard(Debt card, {List<CardPurchase>? purchases}) => _commit(
-      _current.copyWith(
-        debts: [
-          for (final debt in _current.debts)
-            if (debt.id == card.id) card else debt,
-          if (!_current.debts.any((debt) => debt.id == card.id)) card,
-        ],
-        cardPurchases: purchases,
-      ),
-      cardChange: true);
+  Future<void> _saveCard(Debt card,
+          {List<CardPurchase>? purchases, List<Receivable>? receivables}) =>
+      _commit(
+          _current.copyWith(
+            debts: [
+              for (final debt in _current.debts)
+                if (debt.id == card.id) card else debt,
+              if (!_current.debts.any((debt) => debt.id == card.id)) card,
+            ],
+            cardPurchases: purchases,
+            receivables: receivables,
+          ),
+          cardChange: true,
+          linkedChange: receivables != null);
 
   // ---------------------------------------------------------------------------
   // Piutang (uang yang dipinjam orang lain ke kita)
@@ -2699,9 +2753,11 @@ class AppController extends AsyncNotifier<AppState> {
     double ownerShare = 0,
     DateTime? date,
   }) async {
-    final accMatch =
-        _current.activeAccounts.where((a) => a.id == fundingAccountId);
-    if (accMatch.isEmpty) return 'Rekening sumber tidak ditemukan.';
+    final accMatch = _current.activeAccounts
+        .where((a) => a.id == fundingAccountId && a.type != AccountType.rdn);
+    if (accMatch.isEmpty) {
+      return 'Pilih rekening aktif selain RDN untuk Split Bill.';
+    }
     final account = accMatch.first;
 
     final friendsTotal = shares.fold<double>(0, (s, e) => s + e.amount);
@@ -2762,6 +2818,67 @@ class AppController extends AsyncNotifier<AppState> {
       transactions: [...newTxns, ..._current.transactions],
       receivables: [..._current.receivables, ...newReceivables],
     ));
+    return null;
+  }
+
+  /// Create a card purchase and the friends' claims in the same save.
+  Future<String?> splitBillCardPayment({
+    required String cardId,
+    String? physicalCardId,
+    required int amount,
+    required List<({String name, double amount})> shares,
+    double ownerShare = 0,
+    DateTime? date,
+  }) async {
+    final card = _managedCard(cardId);
+    if (card == null) return 'Kartu kredit tidak ditemukan.';
+    final settings = card.cardSettings!;
+    if (physicalCardId == null
+        ? settings.cards.isNotEmpty
+        : !settings.cards.any((item) => item.id == physicalCardId)) {
+      return 'Pilih kartu dari grup limit ini.';
+    }
+    final when = date ?? DateTime.now();
+    if (!_isPostedCardDate(when) ||
+        amount < 1 ||
+        amount > 1000000000000 ||
+        !ownerShare.isFinite ||
+        ownerShare < 0 ||
+        shares.isEmpty ||
+        shares.any((share) =>
+            share.name.trim().isEmpty ||
+            !share.amount.isFinite ||
+            share.amount <= 0)) {
+      return 'Periksa nama, nominal, dan tanggal tagihan.';
+    }
+    final friendsTotal =
+        shares.fold<double>(0, (total, share) => total + share.amount);
+    if ((amount - ownerShare - friendsTotal).abs() > 0.000001) {
+      return 'Bagian sendiri dan bagian teman harus sama dengan total tagihan.';
+    }
+    final purchase = CardPurchase(
+      id: _uuid.v4(),
+      cardId: card.id,
+      physicalCardId: physicalCardId,
+      merchant: 'Split Bill',
+      category: 'Split Bill',
+      principal: amount,
+      date: when,
+      firstBill: settings.firstBillFor(when),
+    );
+    final note = 'Split bill ${Fmt.date(when)}';
+    await _replacePurchase(card, null, purchase, receivables: [
+      ..._current.receivables,
+      for (final share in shares)
+        Receivable(
+          id: _uuid.v4(),
+          personName: share.name.trim(),
+          remaining: share.amount,
+          note: note,
+          createdAt: when,
+          linkedCardPurchaseId: purchase.id,
+        ),
+    ]);
     return null;
   }
 

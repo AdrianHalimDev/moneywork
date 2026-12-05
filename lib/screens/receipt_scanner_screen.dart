@@ -8,8 +8,10 @@ import '../data/app_controller.dart';
 import '../models/receipt.dart';
 import '../services/bill_splitter.dart';
 import '../services/receipt_scanner_service.dart';
+import '../widgets/dialogs/credit_card_dialogs.dart';
+import '../widgets/dialogs/transaction_editor.dart';
+import '../widgets/expense_funding_picker.dart';
 import '../widgets/responsive_layout.dart';
-import 'accounts_screen.dart';
 import 'receipt_assign_screen.dart';
 
 /// Layar review hasil scan bon.
@@ -37,6 +39,7 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
   late TextEditingController _discountCtrl;
   late TextEditingController _additionalFeesCtrl;
   late TextEditingController _grandTotalCtrl;
+  bool _openingTransaction = false;
 
   @override
   void initState() {
@@ -81,18 +84,83 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
   void _onChanged() => setState(() {});
 
   // === Route A: Simpan sebagai Transaksi ===
-  void _saveAsTransaction() {
-    final state = ref.read(appStateProvider).valueOrNull;
-    if (state == null || state.orderedAccounts.isEmpty) return;
-    final receipt = _currentReceipt();
-    final verification = ReceiptScannerService.verifyReceipt(receipt);
+  Future<void> _saveAsTransaction() async {
+    if (_openingTransaction) return;
+    final verification = _verify();
+    if (!verification.isVerified) return;
+    _openingTransaction = true;
+    try {
+      final state = await ref.read(appStateProvider.future);
+      if (!mounted) return;
+      final sources = expenseFundingSources(state);
+      if (sources.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(AppLocalizations.of(context)!.receiptNoFundingSources),
+        ));
+        return;
+      }
 
-    // Buka dialog catat transaksi yang sudah ada, pre-fill amount
-    showTransactionDialog(
-      context,
-      ref,
-      state,
-      prefilledAmount: verification.calculatedGrandTotal,
+      final selected = sources.any((source) => source.group != null)
+          ? await _chooseFunding(sources)
+          : sources.first;
+      if (!mounted || selected == null) return;
+      final amount = verification.calculatedGrandTotal;
+      if (selected.group case final group?) {
+        await showCardPurchase(context, group,
+            physicalCard: selected.physicalCard,
+            prefilledAmount: amount.round());
+        return;
+      }
+
+      await showFocusTransactionEditor(
+        context,
+        ref,
+        state,
+        prefilledAmount: amount,
+        initialAccountId: selected.account?.id,
+        allowedSourceAccounts: [
+          for (final source in sources)
+            if (source.account case final account?) account,
+        ],
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(AppLocalizations.of(context)!.transactionSaveFailed),
+        ));
+      }
+    } finally {
+      _openingTransaction = false;
+    }
+  }
+
+  Future<ExpenseFundingSource?> _chooseFunding(
+      List<ExpenseFundingSource> sources) {
+    ExpenseFundingSource? selected = sources.first;
+    return showDialog<ExpenseFundingSource>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, setDialog) {
+        final l10n = AppLocalizations.of(context)!;
+        return AlertDialog(
+          title: Text(l10n.receiptFundingTitle),
+          content: ExpenseFundingPicker(
+            sources: sources,
+            value: selected,
+            onChanged: (value) => setDialog(() => selected = value),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(l10n.cancelButton)),
+            FilledButton(
+              onPressed: selected == null
+                  ? null
+                  : () => Navigator.pop(context, selected),
+              child: Text(l10n.nextStep),
+            ),
+          ],
+        );
+      }),
     );
   }
 

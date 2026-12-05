@@ -40,6 +40,7 @@ Future<void> showAssignPurchaseCard(
 Future<DateTime?> showCardPurchase(BuildContext context, Debt card,
         {CardPurchase? original,
         PhysicalCreditCard? physicalCard,
+        int? prefilledAmount,
         bool canChangeAmountAndDate = true}) =>
     showDialog<DateTime>(
         context: context,
@@ -47,6 +48,7 @@ Future<DateTime?> showCardPurchase(BuildContext context, Debt card,
             card: card,
             original: original,
             physicalCard: physicalCard,
+            prefilledAmount: prefilledAmount,
             canChangeAmountAndDate: canChangeAmountAndDate));
 
 Future<void> showCardInstallments(
@@ -499,10 +501,12 @@ class _CardPurchaseDialog extends ConsumerStatefulWidget {
       {required this.card,
       required this.canChangeAmountAndDate,
       this.original,
-      this.physicalCard});
+      this.physicalCard,
+      this.prefilledAmount});
   final Debt card;
   final CardPurchase? original;
   final PhysicalCreditCard? physicalCard;
+  final int? prefilledAmount;
   final bool canChangeAmountAndDate;
 
   @override
@@ -514,7 +518,8 @@ class _CardPurchaseDialogState extends _CardFormState<_CardPurchaseDialog> {
   late final _merchant = TextEditingController(text: widget.original?.merchant);
   late final _category = TextEditingController(text: widget.original?.category);
   late final _amount = TextEditingController(
-      text: Fmt.groupInput(widget.original?.principal.toDouble() ?? 0));
+      text: Fmt.groupInput(
+          widget.original?.principal ?? widget.prefilledAmount ?? 0));
   late DateTime _date =
       widget.original?.date ?? DateUtils.dateOnly(DateTime.now());
   late DateTime? _booked = widget.original?.postingDate;

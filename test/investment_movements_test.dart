@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:moneywork/core/formatters.dart';
 import 'package:moneywork/data/app_controller.dart';
 import 'package:moneywork/data/app_state.dart';
 import 'package:moneywork/firebase/record_codec.dart';
@@ -10,6 +11,7 @@ import 'package:moneywork/models/account.dart';
 import 'package:moneywork/models/investment.dart';
 import 'package:moneywork/models/transaction.dart';
 import 'package:moneywork/screens/investments_screen.dart';
+import 'package:moneywork/widgets/dialogs/investment_movement_dialogs.dart';
 
 import 'helpers.dart';
 
@@ -150,6 +152,86 @@ void main() {
         cash.statementImportKey);
     expect(state().transactions.single.investmentMovement, isNull);
     expect(state().accounts.single.balance, account.balance + cash.amount);
+  });
+
+  testWidgets('early payout offers paid interest or last-placement principal',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(395, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final today = DateTime.now();
+    final startDate = DateTime(today.year, today.month - 1);
+    final maturity = DateTime(today.year, today.month, 0);
+    final early = DateTime(startDate.year, startDate.month, 15);
+    final creditedDate = DateTime(startDate.year, startDate.month, 10);
+    final terms = DepositTerms(
+      startDate: startDate,
+      maturityDate: maturity,
+      annualRate: 5,
+      taxRate: 20,
+    );
+    final creditedAmount = terms.estimate(deposit.cost, creditedDate).net;
+    final asset = deposit.copyWith(
+      deposit: terms.copyWith(events: [
+        DepositEvent(
+          date: creditedDate,
+          kind: DepositEventKind.interest,
+          interest: creditedAmount,
+          principalBefore: deposit.cost,
+          principalAfter: deposit.cost,
+        ),
+      ]),
+    );
+    final scope =
+        await start(AppState(accounts: [account], investments: [asset]));
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: scope,
+      child: MaterialApp(
+        locale: const Locale('id'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(body: Builder(builder: (context) {
+          return TextButton(
+            onPressed: () => showDepositPayoutDialog(context, asset),
+            child: const Text('Buka'),
+          );
+        })),
+      ),
+    ));
+    await tester.tap(find.text('Buka'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bunga tidak dibayar'), findsNothing);
+    await tester.tap(find.widgetWithText(
+        OutlinedButton, 'Tanggal pencairan · ${Fmt.date(maturity)}'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15'));
+    final picker = tester.element(find.byType(DatePickerDialog));
+    await tester.tap(find.text(MaterialLocalizations.of(picker).okButtonLabel));
+    await tester.pumpAndSettle();
+
+    final amount = find.descendant(
+      of: find.widgetWithText(TextFormField, 'Dana aktual diterima'),
+      matching: find.byType(EditableText),
+    );
+    final paid = find.widgetWithText(ChoiceChip, 'Bunga dibayar');
+    final unpaid = find.widgetWithText(ChoiceChip, 'Bunga tidak dibayar');
+    final estimated =
+        terms.estimate(deposit.cost, early).value - creditedAmount;
+    expect(tester.widget<ChoiceChip>(paid).selected, isTrue);
+    expect(tester.widget<EditableText>(amount).controller.text,
+        Fmt.groupInput(estimated));
+    await tester.tap(unpaid);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(unpaid).selected, isTrue);
+    expect(tester.widget<EditableText>(amount).readOnly, isTrue);
+    expect(tester.widget<EditableText>(amount).controller.text,
+        Fmt.groupInput(deposit.cost));
+    await tester.tap(paid);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(amount).readOnly, isFalse);
+    expect(tester.widget<EditableText>(amount).controller.text,
+        Fmt.groupInput(estimated));
   });
 
   testWidgets('percent broker fee appears in the buy preview and debit',

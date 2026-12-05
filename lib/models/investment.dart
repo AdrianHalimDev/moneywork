@@ -164,6 +164,9 @@ class DepositTerms {
   static DateTime _calendarDay(DateTime date) =>
       DateTime.utc(date.year, date.month, date.day);
 
+  bool isBeforeMaturity(DateTime day) =>
+      _calendarDay(day).isBefore(_calendarDay(maturityDate));
+
   static int _daysInMonth(int year, int month) =>
       DateTime.utc(year, month + 1, 0).day;
 

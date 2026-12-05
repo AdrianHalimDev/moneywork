@@ -982,6 +982,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get fundFromAccountLabel => 'Saya menalangi dari rekening';
 
   @override
+  String get expenseFundingSource => 'Sumber dana';
+
+  @override
   String get doNotDeductBalance => '— Jangan potong saldo';
 
   @override
@@ -994,6 +997,18 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get totalReceivableRecorded => 'Total piutang dicatat';
+
+  @override
+  String get splitCardTotal => 'Total belanja kartu';
+
+  @override
+  String get splitCardIncompleteShares =>
+      'Isi nama teman yang memiliki bagian tagihan dan pastikan jumlah semua bagian sesuai total tagihan.';
+
+  @override
+  String splitCardSaved(String amount, String receivables) {
+    return 'Belanja kartu $amount dan piutang $receivables tersimpan.';
+  }
 
   @override
   String receivableSavedDeducted(String count, String amount) {
@@ -2077,6 +2092,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get receiptSaveAsTransaction => 'Simpan sbg Transaksi';
 
   @override
+  String get receiptFundingTitle => 'Sumber pembayaran struk';
+
+  @override
+  String get receiptNoFundingSources =>
+      'Tambahkan rekening kas, bank, dompet digital, atau kartu kredit untuk menyimpan struk.';
+
+  @override
   String get receiptSplitBill => 'Split Bill';
 
   @override
@@ -2515,6 +2537,14 @@ class AppLocalizationsId extends AppLocalizations {
       'Belanja ini beserta jadwal cicilannya jika ada akan dihapus. Tagihan dan sisa limit akan dihitung ulang.';
 
   @override
+  String get creditDeleteSplitPurchaseHint =>
+      'Piutang Split Bill yang tertaut juga akan dihapus setelah penerimaan yang tercatat dibatalkan.';
+
+  @override
+  String get creditGroupSplitReceivableHint =>
+      'Piutang Split Bill dari grup ini akan tetap tersimpan di menu Piutang.';
+
+  @override
   String get creditHistoryChanged =>
       'Transaksi sudah berubah. Buka kembali untuk melihat data terbaru.';
 
@@ -2753,6 +2783,19 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get depositPayoutDate => 'Tanggal pencairan';
+
+  @override
+  String get depositEarlyInterestLabel => 'Bunga pencairan awal';
+
+  @override
+  String get depositEarlyInterestPaid => 'Bunga dibayar';
+
+  @override
+  String get depositEarlyInterestUnpaid => 'Bunga tidak dibayar';
+
+  @override
+  String get depositLatestPlacementPrincipal =>
+      'Pokok pada penempatan terakhir';
 
   @override
   String get depositPayoutAccount => 'Rekening tujuan';

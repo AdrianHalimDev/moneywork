@@ -1918,6 +1918,12 @@ abstract class AppLocalizations {
   /// **'Saya menalangi dari rekening'**
   String get fundFromAccountLabel;
 
+  /// No description provided for @expenseFundingSource.
+  ///
+  /// In id, this message translates to:
+  /// **'Sumber dana'**
+  String get expenseFundingSource;
+
   /// No description provided for @doNotDeductBalance.
   ///
   /// In id, this message translates to:
@@ -1941,6 +1947,24 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Total piutang dicatat'**
   String get totalReceivableRecorded;
+
+  /// No description provided for @splitCardTotal.
+  ///
+  /// In id, this message translates to:
+  /// **'Total belanja kartu'**
+  String get splitCardTotal;
+
+  /// No description provided for @splitCardIncompleteShares.
+  ///
+  /// In id, this message translates to:
+  /// **'Isi nama teman yang memiliki bagian tagihan dan pastikan jumlah semua bagian sesuai total tagihan.'**
+  String get splitCardIncompleteShares;
+
+  /// No description provided for @splitCardSaved.
+  ///
+  /// In id, this message translates to:
+  /// **'Belanja kartu {amount} dan piutang {receivables} tersimpan.'**
+  String splitCardSaved(String amount, String receivables);
 
   /// No description provided for @receivableSavedDeducted.
   ///
@@ -3862,6 +3886,18 @@ abstract class AppLocalizations {
   /// **'Simpan sbg Transaksi'**
   String get receiptSaveAsTransaction;
 
+  /// No description provided for @receiptFundingTitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Sumber pembayaran struk'**
+  String get receiptFundingTitle;
+
+  /// No description provided for @receiptNoFundingSources.
+  ///
+  /// In id, this message translates to:
+  /// **'Tambahkan rekening kas, bank, dompet digital, atau kartu kredit untuk menyimpan struk.'**
+  String get receiptNoFundingSources;
+
   /// No description provided for @receiptSplitBill.
   ///
   /// In id, this message translates to:
@@ -4666,6 +4702,18 @@ abstract class AppLocalizations {
   /// **'Belanja ini beserta jadwal cicilannya jika ada akan dihapus. Tagihan dan sisa limit akan dihitung ulang.'**
   String get creditDeletePurchaseHint;
 
+  /// No description provided for @creditDeleteSplitPurchaseHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Piutang Split Bill yang tertaut juga akan dihapus setelah penerimaan yang tercatat dibatalkan.'**
+  String get creditDeleteSplitPurchaseHint;
+
+  /// No description provided for @creditGroupSplitReceivableHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Piutang Split Bill dari grup ini akan tetap tersimpan di menu Piutang.'**
+  String get creditGroupSplitReceivableHint;
+
   /// No description provided for @creditHistoryChanged.
   ///
   /// In id, this message translates to:
@@ -5115,6 +5163,30 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Tanggal pencairan'**
   String get depositPayoutDate;
+
+  /// No description provided for @depositEarlyInterestLabel.
+  ///
+  /// In id, this message translates to:
+  /// **'Bunga pencairan awal'**
+  String get depositEarlyInterestLabel;
+
+  /// No description provided for @depositEarlyInterestPaid.
+  ///
+  /// In id, this message translates to:
+  /// **'Bunga dibayar'**
+  String get depositEarlyInterestPaid;
+
+  /// No description provided for @depositEarlyInterestUnpaid.
+  ///
+  /// In id, this message translates to:
+  /// **'Bunga tidak dibayar'**
+  String get depositEarlyInterestUnpaid;
+
+  /// No description provided for @depositLatestPlacementPrincipal.
+  ///
+  /// In id, this message translates to:
+  /// **'Pokok pada penempatan terakhir'**
+  String get depositLatestPlacementPrincipal;
 
   /// No description provided for @depositPayoutAccount.
   ///

@@ -165,6 +165,41 @@ void main() {
     expect(recorded.transactions, isEmpty);
   });
 
+  test('early no-interest redemption uses the exact renewed principal',
+      () async {
+    const fractionalPart = 0.125;
+    final scope = await start(
+      deposit(mode: DepositRenewalMode.aroPlus, tenorMonths: 1)
+          .copyWith(buyPrice: principal + fractionalPart),
+    );
+    final controller = scope.read(appStateProvider.notifier);
+    expect(await controller.processDueDeposits(now: feb28), 1);
+    final renewed = state(scope).investments.single;
+    final early = DateTime(2026, 3, 15);
+    expect(renewed.cost, principal + firstNetInterest + fractionalPart);
+    expect(renewed.valueOn(early), greaterThan(renewed.cost));
+
+    Future<String?> redeem(double amount) => controller.redeemDeposit(
+          investmentId: renewed.id,
+          accountId: bank.id,
+          date: early,
+          amount: amount,
+          includeEarlyInterest: false,
+        );
+
+    expect(await redeem(renewed.valueOn(early)), isNotNull);
+    expect(state(scope).transactions, isEmpty);
+    expect(state(scope).accounts.single.balance, bank.balance);
+
+    expect(await redeem(renewed.cost), isNull);
+    final redeemed = state(scope);
+    final payout = redeemed.transactions.single;
+    expect(payout.investmentMovement!.realizedResult, 0);
+    expect(payout.amount, renewed.cost);
+    expect(redeemed.accounts.single.balance, bank.balance + renewed.cost);
+    expect(redeemed.investments.single.deposit!.payout!.amount, renewed.cost);
+  });
+
   test(
       'monthly ARO credits each interval without counting credited interest twice',
       () async {
