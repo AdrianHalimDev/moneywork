@@ -110,7 +110,7 @@ class CashFlowForecastService {
     final now = asOf ?? DateTime.now();
     final start = DateTime(now.year, now.month, now.day);
     final end = DateTime(start.year, start.month, start.day + days - 1);
-    final opening = {for (final a in state.accounts) a.id: a.balance};
+    final opening = {for (final a in state.activeAccounts) a.id: a.balance};
     final events = <ForecastEvent>[];
     final usedPostedIds = <String>{};
     var unplannedRecurringCount = 0;
@@ -140,22 +140,12 @@ class CashFlowForecastService {
             DateTime(month.year, month.month, math.min(dueDay, lastDay));
         if (occurrence.isBefore(start) || occurrence.isAfter(end)) continue;
 
-        Transaction? matchingPosted;
-        for (final tx in state.transactions) {
-          if (usedPostedIds.contains(tx.id) ||
-              tx.date.year != month.year ||
-              tx.date.month != month.month ||
-              tx.type != template.type ||
-              tx.accountId != template.accountId ||
-              tx.toAccountId != template.toAccountId ||
-              (tx.amount - template.amount).abs() > 0.005 ||
-              tx.note.trim().toLowerCase() !=
-                  template.label.trim().toLowerCase()) {
-            continue;
-          }
-          matchingPosted = tx;
-          break;
-        }
+        final matchingPosted = template.recordedIn(state.transactions, month) ??
+            state.transactions
+                .where((tx) =>
+                    !usedPostedIds.contains(tx.id) &&
+                    template.matchesUnlinkedTransaction(tx, month))
+                .firstOrNull;
         if (matchingPosted != null) {
           usedPostedIds.add(matchingPosted.id);
           continue;

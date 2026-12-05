@@ -201,6 +201,7 @@ class _WishTile extends ConsumerWidget {
     String? accountId = accounts.any((a) => a.id == item.savingAccountId)
         ? item.savingAccountId
         : (accounts.isNotEmpty ? accounts.first.id : null);
+    var submitting = false;
 
     await showDialog<void>(
       context: context,
@@ -261,23 +262,34 @@ class _WishTile extends ConsumerWidget {
                   onPressed: () => Navigator.pop(context),
                   child: Text(l10n.cancelButton)),
               FilledButton(
-                onPressed: () async {
-                  if (!formKey.currentState!.validate()) return;
-                  final messenger = ScaffoldMessenger.of(context);
-                  final navigator = Navigator.of(context);
-                  final error = await ref
-                      .read(appStateProvider.notifier)
-                      .contributeToWish(
-                        item.id,
-                        Fmt.tryParseInput(ctrl.text)!,
-                        accountId: accountId,
-                      );
-                  if (error != null) {
-                    messenger.showSnackBar(SnackBar(content: Text(error)));
-                    return;
-                  }
-                  navigator.pop();
-                },
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        final messenger = ScaffoldMessenger.of(context);
+                        final navigator = Navigator.of(context);
+                        setState(() => submitting = true);
+                        String? error;
+                        try {
+                          error = await ref
+                              .read(appStateProvider.notifier)
+                              .contributeToWish(
+                                item.id,
+                                Fmt.tryParseInput(ctrl.text)!,
+                                accountId: accountId,
+                              );
+                        } catch (failure) {
+                          error = '${l10n.snackFailed} $failure';
+                        }
+                        if (!context.mounted) return;
+                        if (error != null) {
+                          setState(() => submitting = false);
+                          messenger
+                              .showSnackBar(SnackBar(content: Text(error)));
+                          return;
+                        }
+                        navigator.pop();
+                      },
                 child: Text(l10n.recordButton),
               ),
             ],
@@ -318,6 +330,9 @@ Future<void> showWishDialog(
 
   final accounts =
       ref.read(appStateProvider).valueOrNull?.orderedAccounts ?? const [];
+  if (!accounts.any((account) => account.id == savingAccountId)) {
+    savingAccountId = null;
+  }
 
   // Kalkulator dua-arah: hitung jangka waktu dari tabungan bulanan.
   void recalcDuration() {

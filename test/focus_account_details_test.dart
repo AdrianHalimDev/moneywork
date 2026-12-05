@@ -9,6 +9,7 @@ import 'package:moneywork/data/app_state.dart';
 import 'package:moneywork/data/display_preferences.dart';
 import 'package:moneywork/l10n/app_localizations.dart';
 import 'package:moneywork/models/account.dart';
+import 'package:moneywork/models/recurring_transaction.dart';
 import 'package:moneywork/models/transaction.dart';
 import 'package:moneywork/screens/accounts_screen.dart';
 
@@ -61,14 +62,14 @@ void main() {
   setUpAll(() => initializeDateFormatting('id_ID', null));
 
   Future<ProviderContainer> mount(WidgetTester tester, double width,
-      {double height = 1100}) async {
+      {double height = 1100, AppState? initial}) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, height);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetViewInsets);
     final container = ProviderContainer(overrides: [
-      storageProvider.overrideWithValue(InMemoryStorage(_fixture())),
+      storageProvider.overrideWithValue(InMemoryStorage(initial ?? _fixture())),
     ]);
     addTearDown(container.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -170,7 +171,12 @@ void main() {
   testWidgets(
       'removing the account while its detail is open shows a safe empty state',
       (tester) async {
-    final container = await mount(tester, 390);
+    final fixture = _fixture();
+    final container = await mount(tester, 390,
+        initial: fixture.copyWith(
+          accounts: [fixture.accounts.first.copyWith(balance: 0)],
+          transactions: const [],
+        ));
     await container.read(appStateProvider.notifier).deleteAccount('bank');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('account-detail-bank')), findsOneWidget);
@@ -179,6 +185,61 @@ void main() {
     final l10n = AppLocalizations.of(
         tester.element(find.byKey(const ValueKey('account-detail-bank'))))!;
     expect(find.text(l10n.focusAccountMissing), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('zero-balance account archives and reopens with history intact',
+      (tester) async {
+    final fixture = _fixture();
+    final container = await mount(tester, 390,
+        initial: fixture.copyWith(
+          accounts: [
+            fixture.accounts.first.copyWith(balance: 0),
+            fixture.accounts.last,
+          ],
+          recurring: [
+            RecurringTransaction(
+              id: 'routine',
+              label: 'Transfer rutin ke BCA',
+              type: TxType.transfer,
+              amount: 5000,
+              accountId: 'wallet',
+              toAccountId: 'bank',
+              createdAt: DateTime(2026, 10),
+            ),
+          ],
+        ));
+    final detail = find.byKey(const ValueKey('account-detail-bank'));
+    final l10n = AppLocalizations.of(tester.element(detail))!;
+    final archive = find.byKey(const ValueKey('archive-account'));
+    await tester.tap(archive);
+    await tester.pumpAndSettle();
+    expect(find.text('• Transfer rutin ke BCA'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, l10n.archiveAccount));
+    await tester.pumpAndSettle();
+
+    final state = container.read(appStateProvider).requireValue;
+    expect(state.archivedAccounts.single.id, 'bank');
+    expect(state.recurring.single.enabled, isFalse);
+    expect(state.netWorth, 25000);
+    expect(find.text('Transfer masuk'), findsOneWidget);
+    expect(find.text(l10n.focusRecordHere), findsNothing);
+    Navigator.of(tester.element(detail)).pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('account-card-bank')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('archived-accounts')));
+    await tester.pumpAndSettle();
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('archived-account-bank')));
+    await tester.tap(find.byKey(const ValueKey('archived-account-bank')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.reactivateAccount));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.focusRecordHere), findsOneWidget);
+    expect(
+        container.read(appStateProvider).requireValue.recurring.single.enabled,
+        isFalse);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -24,15 +24,22 @@ Future<void> importBankStatement(
             )),
   );
   if (approval == null || !context.mounted) return;
-  final result = await ref
-      .read(appStateProvider.notifier)
-      .importStatementTransactions(approval);
+  StatementImportResult result;
+  try {
+    result = await ref
+        .read(appStateProvider.notifier)
+        .importStatementTransactions(approval);
+  } catch (_) {
+    result = StatementImportResult(error: l10n.statementSaveFailed);
+  }
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(
     result.error ??
         [
-          l10n.importSuccess(result.importedCount),
+          if (result.importedCount > 0)
+            l10n.importSuccess(result.importedCount),
+          if (result.matchedCount > 0) l10n.importMatched(result.matchedCount),
           if (result.skippedCount > 0) l10n.importSkipped(result.skippedCount),
         ].join(' '),
   )));

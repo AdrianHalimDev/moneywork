@@ -38,6 +38,7 @@ class WishlistItem {
     this.priority = WishPriority.medium,
     this.targetDate,
     this.purchased = false,
+    this.purchasedAutomatically = false,
     this.monthlySaving = 0,
     this.durationMonths = 0,
     this.savedAmount = 0,
@@ -53,6 +54,9 @@ class WishlistItem {
   final WishPriority priority;
   final DateTime? targetDate;
   final bool purchased;
+
+  /// Whether reaching the savings target set [purchased].
+  final bool purchasedAutomatically;
 
   /// Rencana tabung per bulan (Rp). 0 = belum diatur.
   final double monthlySaving;
@@ -95,6 +99,7 @@ class WishlistItem {
     DateTime? targetDate,
     bool clearTargetDate = false,
     bool? purchased,
+    bool? purchasedAutomatically,
     double? monthlySaving,
     int? durationMonths,
     double? savedAmount,
@@ -110,13 +115,14 @@ class WishlistItem {
       priority: priority ?? this.priority,
       targetDate: clearTargetDate ? null : (targetDate ?? this.targetDate),
       purchased: purchased ?? this.purchased,
+      purchasedAutomatically:
+          purchasedAutomatically ?? this.purchasedAutomatically,
       monthlySaving: monthlySaving ?? this.monthlySaving,
       durationMonths: durationMonths ?? this.durationMonths,
       savedAmount: savedAmount ?? this.savedAmount,
       reminderDay: reminderDay ?? this.reminderDay,
-      savingAccountId: clearSavingAccount
-          ? null
-          : (savingAccountId ?? this.savingAccountId),
+      savingAccountId:
+          clearSavingAccount ? null : (savingAccountId ?? this.savingAccountId),
       createdAt: createdAt,
     );
   }
@@ -129,6 +135,7 @@ class WishlistItem {
         'priority': priority.name,
         'targetDate': targetDate?.toIso8601String(),
         'purchased': purchased,
+        if (purchasedAutomatically) 'purchasedAutomatically': true,
         'monthlySaving': monthlySaving,
         'durationMonths': durationMonths,
         'savedAmount': savedAmount,
@@ -149,6 +156,8 @@ class WishlistItem {
             ? null
             : DateTime.parse(json['targetDate'] as String),
         purchased: json['purchased'] as bool? ?? false,
+        purchasedAutomatically:
+            json['purchasedAutomatically'] as bool? ?? false,
         monthlySaving: (json['monthlySaving'] as num?)?.toDouble() ?? 0,
         durationMonths: (json['durationMonths'] as num?)?.toInt() ?? 0,
         savedAmount: (json['savedAmount'] as num?)?.toDouble() ?? 0,

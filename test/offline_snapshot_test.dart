@@ -68,4 +68,59 @@ void main() {
         OfflineSnapshotStore('user-2', keyProvider: () async => key);
     expect(await otherUser.load(), isNull);
   });
+
+  test('pending recovery stays encrypted and isolated after a cloud refresh',
+      () async {
+    final key = await CryptoService.instance.generateDek();
+    final store = OfflineSnapshotStore('user-1', keyProvider: () async => key);
+    final time = DateTime.utc(2026, 12, 5, 6);
+    final account = Account(
+      id: 'bank',
+      name: 'Catatan pemulihan privat',
+      type: AccountType.bank,
+      balance: 25000,
+      createdAt: time,
+    );
+    final pending = OfflineSnapshot(
+      state: AppState(accounts: [account]),
+      baseline: {},
+      revisions: {},
+      pending: true,
+      needsMigration: false,
+      capturedAt: time,
+      lastServerSyncAt: time.subtract(const Duration(minutes: 3)),
+    );
+    final cloud = OfflineSnapshot(
+      state: const AppState(),
+      baseline: const {},
+      revisions: const {},
+      pending: false,
+      needsMigration: false,
+      lastServerSyncAt: time,
+    );
+    await store.save(pending);
+    await store.saveRecovery((await store.load())!);
+    await store.save(cloud);
+    await expectLater(store.saveRecovery(cloud), throwsStateError);
+    final reopened =
+        OfflineSnapshotStore('user-1', keyProvider: () async => key);
+    final recovery = (await reopened.loadRecovery())!;
+    expect((await reopened.load())!.state.accounts, isEmpty);
+    expect((await reopened.load())!.lastServerSyncAt, time);
+    expect(recovery.state.accounts.single.name, account.name);
+    expect(recovery.lastServerSyncAt, pending.lastServerSyncAt);
+    expect(recovery.capturedAt, time);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('mw_recovery_v1_user-1'),
+        isNot(contains(account.name)));
+    final otherUser =
+        OfflineSnapshotStore('user-2', keyProvider: () async => key);
+    expect(await otherUser.loadRecovery(), isNull);
+    final otherKey = await CryptoService.instance.generateDek();
+    await expectLater(
+      OfflineSnapshotStore('user-1', keyProvider: () async => otherKey)
+          .loadRecovery(),
+      throwsFormatException,
+    );
+  });
 }

@@ -12,6 +12,8 @@ import '../widgets/responsive_layout.dart';
 
 enum _StatementReviewFilter { all, needsReview, duplicates }
 
+enum _StatementRowAction { match, importNew, skip, edit }
+
 /// Memilih PDF mutasi, menampilkan hasil ekstraksi dan mengembalikan pilihan
 /// transaksi. Tidak menyimpan transaksi; pemanggil melakukan satu bulk commit.
 class BankStatementImportScreen extends StatefulWidget {
@@ -40,6 +42,7 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
   BankStatementDocument? _document;
   final Map<int, StatementTransactionDraft> _edited = {};
   final Set<int> _selected = {};
+  final Map<int, Transaction> _matched = {};
   bool _consent = false;
   bool _busy = false;
   bool _applyToBalance = false;
@@ -86,7 +89,9 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
     _selected.clear();
     final rows = _reviewedRows;
     for (var i = 0; i < rows.length; i++) {
-      if (!rows[i].possibleDuplicate) _selected.add(i);
+      if (!rows[i].possibleDuplicate && !_matched.containsKey(i)) {
+        _selected.add(i);
+      }
     }
   }
 
@@ -111,6 +116,7 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
         _document = null;
         _edited.clear();
         _selected.clear();
+        _matched.clear();
         _filter = _StatementReviewFilter.all;
         _consent = false;
         _error = null;
@@ -141,6 +147,7 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
         _document = document;
         _pdfBytes = null;
         _edited.clear();
+        _matched.clear();
         _filter = _StatementReviewFilter.all;
         _selectRecommended();
       });
@@ -269,19 +276,89 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
     noteController.dispose();
     categoryController.dispose();
     if (changed != null && mounted) {
-      setState(() => _edited[index] = changed);
+      setState(() {
+        _edited[index] = changed;
+        _matched.remove(index);
+        if (_reviewedRows[index].possibleDuplicate) _selected.remove(index);
+      });
     }
+  }
+
+  List<Transaction> _availableMatches(
+      int index, ReviewedStatementRow reviewed) {
+    final used = {
+      for (final choice in _matched.entries)
+        if (choice.key != index) choice.value.id,
+    };
+    return reviewed.candidates.where((tx) => !used.contains(tx.id)).toList();
+  }
+
+  Future<void> _pickMatch(int index, List<Transaction> candidates) async {
+    final text = _text;
+    final selected = await showDialog<Transaction>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(text.matchTransaction),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+            child: Text(text.matchHint),
+          ),
+          for (final tx in candidates)
+            SimpleDialogOption(
+              key: ValueKey('statement-candidate-${tx.id}'),
+              onPressed: () => Navigator.pop(dialogContext, tx),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(tx.note.trim().isEmpty
+                      ? _candidateType(tx, text)
+                      : tx.note),
+                  Text(
+                      [
+                        Fmt.date(tx.date),
+                        _money.format(tx.amount),
+                        _candidateType(tx, text),
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (selected != null && mounted) {
+      setState(() {
+        _matched[index] = selected;
+        _selected.remove(index);
+      });
+    }
+  }
+
+  String _candidateType(Transaction tx, _BankImportText text) {
+    if (tx.type == TxType.transfer) return text.transfer;
+    if (tx.category.isNotEmpty) return tx.category;
+    return tx.type == TxType.income ? text.credit : text.debit;
   }
 
   Future<void> _approve() async {
     final accountId = _accountId;
     final document = _document;
-    if (accountId == null || document == null || _selected.isEmpty) return;
+    if (accountId == null || document == null) return;
     final reviewed = _reviewedRows;
     final picked = _selected.where((i) => !reviewed[i].alreadyImported).toList()
       ..sort();
-    if (picked.isEmpty) return;
     final selectedRows = [for (final i in picked) reviewed[i].draft];
+    final matches = [
+      for (final entry in _matched.entries)
+        if (!reviewed[entry.key].alreadyImported)
+          StatementImportMatch(
+            draft: reviewed[entry.key].draft,
+            transaction: entry.value,
+          ),
+    ];
+    if (selectedRows.isEmpty && matches.isEmpty) return;
+    final applyToBalance = _applyToBalance && selectedRows.isNotEmpty;
     final duplicateCount =
         picked.where((i) => reviewed[i].possibleDuplicate).length;
     final income = selectedRows
@@ -300,12 +377,18 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(_text.confirmSummary(selectedRows.length,
-                  _money.format(income), _money.format(expense))),
-              const SizedBox(height: 8),
-              Text(_applyToBalance
-                  ? _text.balanceWillChange
-                  : _text.historyOnly),
+              if (selectedRows.isNotEmpty) ...[
+                Text(_text.confirmSummary(selectedRows.length,
+                    _money.format(income), _money.format(expense))),
+                const SizedBox(height: 8),
+                Text(applyToBalance
+                    ? _text.balanceWillChange
+                    : _text.historyOnly),
+              ],
+              if (matches.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(_text.confirmMatches(matches.length)),
+              ],
               if (duplicateCount > 0) ...[
                 const SizedBox(height: 8),
                 Text(_text.duplicatesSelected(duplicateCount)),
@@ -342,7 +425,8 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
           StatementImportApproval(
             accountId: accountId,
             rows: selectedRows,
-            applyToBalance: _applyToBalance,
+            applyToBalance: applyToBalance,
+            matches: matches,
           ));
     }
   }
@@ -359,6 +443,7 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
         .where((index) =>
             index < reviewed.length && !reviewed[index].alreadyImported)
         .length;
+    final matchCount = _matched.length;
     bool needsReview(ReviewedStatementRow row) =>
         row.possibleDuplicate && !row.alreadyImported;
     final reviewCount = reviewed.where(needsReview).length;
@@ -397,23 +482,25 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(text.selectedCount(selectedCount),
+                              Text(
+                                  text.selectedCount(selectedCount, matchCount),
                                   key: const ValueKey(
                                       'statement-selected-count'),
                                   style:
                                       Theme.of(context).textTheme.titleSmall),
                               const SizedBox(height: 4),
                               Text(
-                                  _applyToBalance
+                                  _applyToBalance && selectedCount > 0
                                       ? text.balanceWillChange
                                       : text.historyOnly,
                                   style: Theme.of(context).textTheme.bodySmall),
                             ]);
                         final approve = FilledButton.icon(
                           key: const ValueKey('statement-review-import'),
-                          onPressed: selectedCount == 0 ? null : _approve,
+                          onPressed:
+                              selectedCount + matchCount == 0 ? null : _approve,
                           icon: const Icon(Icons.fact_check_outlined),
-                          label: Text(text.importCount(selectedCount)),
+                          label: Text(text.reviewSelection),
                         );
                         if (constraints.maxWidth < 600 ||
                             MediaQuery.textScalerOf(context).scale(14) > 18) {
@@ -458,6 +545,7 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
                     ? null
                     : (value) => setState(() {
                           _accountId = value;
+                          _matched.clear();
                           _selectRecommended();
                         }),
               ),
@@ -591,7 +679,8 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
   Widget _transactionCard(
       int index, ReviewedStatementRow reviewed, _BankImportText text) {
     final row = reviewed.draft;
-    final selected = _selected.contains(index);
+    final match = _matched[index];
+    final candidates = _availableMatches(index, reviewed);
     final color = row.type == TxType.income
         ? Theme.of(context).colorScheme.primary
         : Theme.of(context).colorScheme.error;
@@ -599,32 +688,62 @@ class _BankStatementImportScreenState extends State<BankStatementImportScreen> {
       key: ValueKey('statement-row-$index'),
       child: Column(
         children: [
-          CheckboxListTile(
-            value: selected,
-            onChanged: reviewed.alreadyImported
-                ? null
-                : (value) => setState(() {
-                      if (value == true) {
-                        _selected.add(index);
-                      } else {
-                        _selected.remove(index);
-                      }
-                    }),
+          ListTile(
             title: Text(
                 '${row.type == TxType.income ? '+' : '-'}'
                 '${_money.format(row.amount)}',
                 style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-            subtitle: Text('${Fmt.date(row.date)} • ${row.note}'
-                '${row.page == null ? '' : ' • ${text.page} ${row.page}'}'),
-            secondary: IconButton(
-              key: ValueKey('statement-edit-$index'),
-              tooltip: text.editTransaction,
-              icon: const Icon(Icons.edit_outlined),
-              onPressed:
-                  reviewed.alreadyImported ? null : () => _editRow(index),
-            ),
+            subtitle: Text([
+              '${Fmt.date(row.date)} • ${row.note}'
+                  '${row.page == null ? '' : ' • ${text.page} ${row.page}'}',
+              if (!reviewed.alreadyImported)
+                if (match != null)
+                  '${text.matched} · ${match.note.isEmpty ? _candidateType(match, text) : match.note} · ${Fmt.date(match.date)}'
+                else
+                  _selected.contains(index) ? text.importNew : text.skip,
+            ].join('\n')),
+            trailing: reviewed.alreadyImported
+                ? null
+                : PopupMenuButton<_StatementRowAction>(
+                    key: ValueKey('statement-action-$index'),
+                    tooltip: text.rowAction,
+                    onSelected: (action) async {
+                      switch (action) {
+                        case _StatementRowAction.match:
+                          await _pickMatch(index, candidates);
+                        case _StatementRowAction.importNew:
+                          setState(() {
+                            _matched.remove(index);
+                            _selected.add(index);
+                          });
+                        case _StatementRowAction.skip:
+                          setState(() {
+                            _matched.remove(index);
+                            _selected.remove(index);
+                          });
+                        case _StatementRowAction.edit:
+                          await _editRow(index);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        enabled: candidates.isNotEmpty,
+                        value: _StatementRowAction.match,
+                        child: Text(text.matchTransaction),
+                      ),
+                      PopupMenuItem(
+                          value: _StatementRowAction.importNew,
+                          child: Text(text.importNew)),
+                      PopupMenuItem(
+                          value: _StatementRowAction.skip,
+                          child: Text(text.skip)),
+                      PopupMenuItem(
+                          value: _StatementRowAction.edit,
+                          child: Text(text.editTransaction)),
+                    ],
+                  ),
           ),
-          if (reviewed.possibleDuplicate)
+          if (reviewed.possibleDuplicate && match == null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Align(
@@ -712,12 +831,12 @@ class _BankImportText {
       '可能重复且仍可修正的记录。已导入的记录仍会跳过。');
   String get noMatchingRows => _pick('Tidak ada transaksi pada filter ini.',
       'No transactions match this filter.', '此筛选条件下没有交易。');
-  String selectedCount(int count) => _pick('$count transaksi dipilih',
-      '$count transactions selected', '已选择 $count 笔交易');
-  String get alreadyImported => _pick(
-      'Sudah diimpor dari PDF ini — dilewati agar tidak tercatat dua kali',
-      'Already imported from this PDF — skipped to avoid importing twice',
-      '已从此 PDF 导入 — 跳过以避免重复导入');
+  String selectedCount(int count, int matches) => _pick(
+      '$count impor baru · $matches pencocokan',
+      '$count new imports · $matches matches',
+      '$count 笔新导入 · $matches 笔匹配');
+  String get alreadyImported => _pick('Baris PDF ini sudah tersimpan',
+      'This PDF row is already recorded', '此 PDF 记录已保存');
   String get possibleDuplicate => _pick(
       'Mungkin sudah tercatat — tidak dipilih otomatis',
       'Possibly already recorded — not selected automatically',
@@ -728,6 +847,17 @@ class _BankImportText {
       '此 PDF 中有相似记录 — 默认不选择');
   String get editTransaction =>
       _pick('Koreksi transaksi', 'Correct transaction', '修正交易');
+  String get rowAction => _pick('Tindakan baris', 'Row action', '记录操作');
+  String get matchTransaction =>
+      _pick('Cocokkan transaksi', 'Match transaction', '匹配交易');
+  String get importNew => _pick('Impor baru', 'Import as new', '作为新记录导入');
+  String get skip => _pick('Lewati', 'Skip', '跳过');
+  String get matched => _pick('Dicocokkan', 'Matched', '已匹配');
+  String get transfer => _pick('Transfer', 'Transfer', '转账');
+  String get matchHint => _pick(
+      'Pilih transaksi yang sama dari daftar. Bandingkan tanggal dan uraian dengan PDF.',
+      'Choose the corresponding transaction. Compare its date and description with the PDF.',
+      '选择对应的交易，并与 PDF 核对日期和说明。');
   String get date => _pick('Tanggal', 'Date', '日期');
   String get direction => _pick('Arah mutasi', 'Direction', '交易方向');
   String get debit => _pick('Debit / keluar', 'Debit / out', '借记 / 支出');
@@ -747,14 +877,18 @@ class _BankImportText {
       'Default mati: catat sebagai riwayat tanpa mengubah saldo. Hidupkan hanya bila saldo akun sekarang belum mencakup mutasi ini.',
       'Off by default: record history without changing the balance. Turn on only if the current account balance does not yet include these transactions.',
       '默认关闭：仅记录历史，不改变余额。仅当当前账户余额尚未包含这些交易时才打开。');
-  String importCount(int count) => _pick('Tinjau impor $count transaksi',
-      'Review import of $count transactions', '检查导入 $count 笔交易');
+  String get reviewSelection =>
+      _pick('Tinjau pilihan', 'Review selection', '检查所选记录');
+  String confirmMatches(int count) => _pick(
+      '$count baris dicocokkan ke transaksi yang sudah ada. Saldo dan progres tagihan tetap sama.',
+      '$count rows match existing transactions. Their balances and billing progress stay the same.',
+      '$count 笔记录匹配到现有交易。其余额与账单进度保持不变。');
   String get confirmTitle =>
       _pick('Konfirmasi impor', 'Confirm import', '确认导入');
   String confirmSummary(int count, String income, String expense) => _pick(
-      '$count transaksi dipilih. Pemasukan $income, pengeluaran $expense.',
-      '$count transactions selected. Income $income, expenses $expense.',
-      '已选择 $count 笔交易。收入 $income，支出 $expense。');
+      '$count transaksi baru. Pemasukan $income, pengeluaran $expense.',
+      '$count new transactions. Income $income, expenses $expense.',
+      '$count 笔新交易。收入 $income，支出 $expense。');
   String get balanceWillChange => _pick(
       'Saldo saat ini akan berubah sesuai transaksi yang diimpor.',
       'Current balance will change according to the imported transactions.',
@@ -780,5 +914,5 @@ class _BankImportText {
       'Opening or closing balance is unavailable. Completeness cannot be checked from balances; compare every row with the original PDF.',
       '期初或期末余额无法读取，无法通过余额核对交易完整性；请逐行核对原始 PDF。');
   String get importButton =>
-      _pick('Setujui & impor', 'Approve & import', '批准并导入');
+      _pick('Simpan pilihan', 'Save selection', '保存所选记录');
 }

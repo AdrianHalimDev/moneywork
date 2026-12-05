@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 
 import 'transaction.dart';
 
@@ -37,6 +38,46 @@ class RecurringTransaction {
   /// Tanggal 29–31 jatuh pada hari terakhir jika bulan lebih pendek.
   final int? dueDay;
   final DateTime createdAt;
+
+  /// The standard occurrence uses the same Firestore document on every device.
+  String occurrenceId(DateTime month) => const Uuid().v5(
+        Namespace.url.value,
+        'moneywork:recurring:$id:${month.year}-${month.month}',
+      );
+
+  Transaction? recordedIn(Iterable<Transaction> transactions, DateTime month) {
+    final standardId = occurrenceId(month);
+    return transactions
+        .where((tx) =>
+            tx.id == standardId ||
+            (tx.recurringId == id && isSameMonth(tx.date, month)))
+        .firstOrNull;
+  }
+
+  bool hasActiveAccounts(Set<String> ids) =>
+      ids.contains(accountId) &&
+      (type != TxType.transfer ||
+          (toAccountId != accountId && ids.contains(toAccountId)));
+
+  /// Old rows have no template ID. Offer a match for review when the
+  /// description and cash movement agree.
+  bool matchesUnlinkedTransaction(Transaction tx, DateTime month) =>
+      tx.recurringId == null &&
+      tx.linkedDebtId == null &&
+      tx.linkedReceivableId == null &&
+      tx.linkedTransferId == null &&
+      tx.linkedWishId == null &&
+      !tx.isCardPayment &&
+      tx.investmentMovement == null &&
+      isSameMonth(tx.date, month) &&
+      tx.type == type &&
+      tx.accountId == accountId &&
+      (type != TxType.transfer || tx.toAccountId == toAccountId) &&
+      (tx.amount - amount).abs() <= 0.005 &&
+      tx.note.trim().toLowerCase() == label.trim().toLowerCase();
+
+  static bool isSameMonth(DateTime first, DateTime second) =>
+      first.year == second.year && first.month == second.month;
 
   RecurringTransaction copyWith({
     String? label,

@@ -6,6 +6,7 @@ import 'package:moneywork/data/app_controller.dart';
 import 'package:moneywork/data/app_state.dart';
 import 'package:moneywork/firebase/record_codec.dart';
 import 'package:moneywork/l10n/app_localizations.dart';
+import 'package:moneywork/models/account.dart';
 import 'package:moneywork/models/investment.dart';
 import 'package:moneywork/screens/investments_screen.dart';
 
@@ -96,6 +97,91 @@ void main() {
     expect(find.text('Estimasi nilai hari ini'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Estimasi pencairan'), 200);
     expect(find.text('Estimasi pencairan'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('sets an active payout account and monthly interest for ARO',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 840);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final date = DateTime(2027, 1, 31);
+    final scope = ProviderContainer(overrides: [
+      storageProvider.overrideWithValue(InMemoryStorage(AppState(
+        accounts: [
+          Account(
+              id: 'bca',
+              name: 'BCA utama',
+              type: AccountType.bank,
+              createdAt: date),
+          Account(
+              id: 'archived',
+              name: 'BCA arsip',
+              type: AccountType.bank,
+              createdAt: date,
+              archived: true),
+        ],
+        investments: [
+          Investment(
+            id: 'deposit',
+            name: 'Deposito ARO uji',
+            type: InvestmentType.deposit,
+            quantity: 1,
+            buyPrice: 10000000,
+            currentPrice: 10000000,
+            updatedAt: date,
+            deposit: DepositTerms(
+                startDate: date,
+                maturityDate: DateTime(2027, 4, 30),
+                annualRate: 5,
+                taxRate: 20),
+          ),
+        ],
+      ))),
+    ]);
+    addTearDown(scope.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: scope,
+      child: const MaterialApp(
+        locale: Locale('id'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: InvestmentsScreen(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deposito ARO uji'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('edit-asset-detail')));
+    await tester.pumpAndSettle();
+
+    Future<void> choose(String key, String label) async {
+      final dropdown = find.byKey(ValueKey(key));
+      await tester.ensureVisible(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('BCA arsip'), findsNothing);
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await choose('deposit-renewal-mode', 'ARO');
+    await choose('deposit-payout-account', 'BCA utama');
+    await choose('deposit-interest-timing', 'Setiap bulan (BCA)');
+    final save = find.widgetWithText(FilledButton, 'Simpan');
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final terms =
+        scope.read(appStateProvider).requireValue.investments.single.deposit!;
+    expect(terms.renewalMode, DepositRenewalMode.aro);
+    expect(terms.monthlyInterest, isTrue);
+    expect(terms.payoutAccountId, 'bca');
+    expect(terms.tenorMonths, 3);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

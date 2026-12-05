@@ -48,6 +48,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tooltipImportStatementPdf => 'Import PDF bank statement';
 
   @override
+  String get statementVerified => 'Matched to PDF statement';
+
+  @override
+  String get statementSaveFailed =>
+      'Could not save the statement review. Try again.';
+
+  @override
+  String importMatched(int count) {
+    return '$count rows matched to existing transactions.';
+  }
+
+  @override
   String importSuccess(int count) {
     return '$count transactions added. Check the save status.';
   }
@@ -79,11 +91,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncLoadCloud => 'Load cloud version';
 
   @override
-  String get syncDiscardTitle => 'Discard unsaved changes?';
+  String get syncDiscardTitle => 'Load the cloud version?';
 
   @override
   String get syncDiscardBody =>
-      'The cloud version will load. Changes on this device that failed to save will be lost.';
+      'Pending edits will be saved in an encrypted recovery copy on this device. The latest copy is available after the cloud version loads.';
+
+  @override
+  String get syncOfflineCopy => 'Showing the copy on this device';
+
+  @override
+  String syncLastConfirmed(String time) {
+    return 'Last synced $time';
+  }
+
+  @override
+  String get syncRecoveryAction => 'View recovery copy';
+
+  @override
+  String get syncRecoveryTitle => 'Recovery copy';
+
+  @override
+  String get syncRecoveryUnavailable =>
+      'A recovery copy is unavailable or could not be opened.';
+
+  @override
+  String get syncRecoveryEmpty => 'There are no pending edits in this copy.';
+
+  @override
+  String get syncRecoveryManual =>
+      'Check these details before recording changes linked to bills, assets, or other transactions.';
+
+  @override
+  String get syncRestoreEntry => 'Record transaction again';
+
+  @override
+  String get syncRestoreConfirm =>
+      'MoneyWork will check the selected accounts and current balances before recording this transaction.';
+
+  @override
+  String get syncRestoreDone => 'The transaction was recorded again.';
+
+  @override
+  String get syncDeviceVersion => 'Device';
+
+  @override
+  String get syncCloudVersion => 'Cloud';
+
+  @override
+  String get syncMissingRecord => 'No record';
+
+  @override
+  String get syncChangedRecord => 'Record';
 
   @override
   String get syncCancel => 'Cancel';
@@ -281,7 +340,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reminderTitle => 'Device Notifications';
 
   @override
-  String get reminderSubtitle => 'Remind you to log transactions & track goals';
+  String get reminderSubtitle =>
+      'Reminders for transactions, saving, and deposit maturity';
 
   @override
   String get reminderTimeTitle => 'Daily reminder time';
@@ -702,6 +762,50 @@ class AppLocalizationsEn extends AppLocalizations {
   String get expenseByCategory => 'Expense by Category';
 
   @override
+  String get reportCashFlowMode => 'Cash Flow';
+
+  @override
+  String get reportSpendingMode => 'Spending';
+
+  @override
+  String get reportCashFlowHint =>
+      'Money in and out by transaction date, including card payments.';
+
+  @override
+  String get reportSpendingHint =>
+      'Spending includes each card purchase in full in the month you bought it.';
+
+  @override
+  String get reportSpendingSixMonths => 'Spending Over 6 Months';
+
+  @override
+  String get reportCardPaymentCategory => 'Credit card payments';
+
+  @override
+  String get reportCardCategoryOptional => 'Category (optional)';
+
+  @override
+  String get reportSourceLabel => 'Account or card';
+
+  @override
+  String get reportCardPurchasesSheet => 'Card Purchases';
+
+  @override
+  String get reportInstallmentsSheet => 'Installment Schedule';
+
+  @override
+  String get reportPurchaseId => 'Purchase ID';
+
+  @override
+  String get reportInstallmentPaidAmount => 'Amount Paid';
+
+  @override
+  String get reportInstallmentCharged => 'Installment Amount';
+
+  @override
+  String get reportDepositResult => 'Net deposit return excluding principal';
+
+  @override
   String get summaryIncome => 'Income';
 
   @override
@@ -782,6 +886,35 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editTemplate => 'Edit Template';
+
+  @override
+  String get recurringRecordedThisMonth => 'Recorded this month';
+
+  @override
+  String get recurringPendingThisMonth => 'Pending this month';
+
+  @override
+  String get recurringNeedsReview => 'Review a possible existing transaction';
+
+  @override
+  String get recurringRequiresActiveAccount =>
+      'Choose an active account for this template';
+
+  @override
+  String get recurringRecordAdditional => 'Record another';
+
+  @override
+  String get recurringMatchTransaction => 'Match transaction';
+
+  @override
+  String get recurringRecordNew => 'Record new transaction';
+
+  @override
+  String get recurringMatched => 'Transaction linked to the recurring item.';
+
+  @override
+  String get recurringRecordedSkipped =>
+      'Previously recorded items were skipped.';
 
   @override
   String get templateNameHint => 'e.g., Netflix, Electricity, Savings';
@@ -1232,6 +1365,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reminderDisabled => 'Reminders are turned off.';
 
   @override
+  String get reminderSaveFailed =>
+      'Could not save reminder settings. Try again.';
+
+  @override
+  String get depositReminderTitle => 'Deposit has matured';
+
+  @override
+  String depositReminderBody(String name) {
+    return '$name has matured. Check its payout in Assets.';
+  }
+
+  @override
   String reminderDailySetTo(String time) {
     return 'Daily reminder set to $time.';
   }
@@ -1261,6 +1406,37 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateCheckDesc => 'Check & install the latest version';
+
+  @override
+  String get updateInvalidApk =>
+      'This APK does not match the MoneyWork release. Download it again.';
+
+  @override
+  String get updateDownloadFailed =>
+      'Could not download the update. Check your connection and try again.';
+
+  @override
+  String get installUpdateAgain => 'Install again';
+
+  @override
+  String get webUpdateCheckDesc =>
+      'Check for a newer version of MoneyWork on the web';
+
+  @override
+  String webUpdateCurrent(String version) {
+    return 'Web version $version';
+  }
+
+  @override
+  String get webUpdateWaitForSync =>
+      'Wait for your data to finish syncing before reloading.';
+
+  @override
+  String get webUpdateReloadConfirm =>
+      'Reload to use the latest version. Make sure you have saved any notes in progress.';
+
+  @override
+  String get webUpdateReload => 'Reload';
 
   @override
   String get renameTitle => 'Change Name';
@@ -1506,8 +1682,47 @@ class AppLocalizationsEn extends AppLocalizations {
       'The account balance will be adjusted accordingly. This action cannot be undone.';
 
   @override
+  String get deleteWishContributionWarning =>
+      'The account balance and wishlist progress will be corrected.';
+
+  @override
+  String get deleteLegacyWishContributionHint =>
+      'If this older transaction funded a wishlist item, select the item to reduce its progress.';
+
+  @override
+  String get deleteLegacyWishOnlyTransaction => 'Delete transaction only';
+
+  @override
   String get deleteAccountWarning =>
-      'All transactions related to this account will also be deleted.';
+      'This empty account will be permanently deleted.';
+
+  @override
+  String get archiveAccount => 'Archive account';
+
+  @override
+  String get archiveAccountRequiresZero =>
+      'The account balance must be Rp0 before archiving.';
+
+  @override
+  String get archiveAccountConfirm =>
+      'You can still open its history from the archive. Reactivate this account to record new transactions.';
+
+  @override
+  String get archivedAccountRecurring =>
+      'These recurring transactions will be paused. Re-enable them from Recurring Transactions when needed.';
+
+  @override
+  String get archivedAccounts => 'Archived accounts';
+
+  @override
+  String get archivedAccountStatus => 'Account archived';
+
+  @override
+  String get reactivateAccount => 'Reactivate account';
+
+  @override
+  String get reactivateAccountToEditTransaction =>
+      'Reactivate the linked account before changing its history.';
 
   @override
   String get labelAccountName => 'Account name';
@@ -2435,6 +2650,133 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get depositEstimateHint =>
       'Estimated simple interest uses calendar days ÷ 365, after tax. Accrual stops at maturity.';
+
+  @override
+  String get depositRenewalMode => 'Renewal type';
+
+  @override
+  String get depositManualMode => 'Manual';
+
+  @override
+  String get depositNonAroHint =>
+      'Principal and net interest go to the account at maturity.';
+
+  @override
+  String get depositAroHint =>
+      'The principal rolls over and net interest goes to the account.';
+
+  @override
+  String get depositAroPlusHint =>
+      'Net interest is added to the principal at renewal.';
+
+  @override
+  String get depositAutoRecordHint =>
+      'MoneyWork records the estimate while the app is active. Set the interest and tax rates to match your bank.';
+
+  @override
+  String get depositRenewalTenor => 'Renewal term (months)';
+
+  @override
+  String get depositInterestTiming => 'Interest payments';
+
+  @override
+  String get depositInterestMonthly => 'Monthly (BCA)';
+
+  @override
+  String get depositInterestAtMaturity => 'At maturity (blu)';
+
+  @override
+  String get depositPickPayoutAccount => 'Choose an active recipient account.';
+
+  @override
+  String get depositAutoAccountNeeded =>
+      'Choose an active account to resume automatic recording.';
+
+  @override
+  String get depositAutoPending =>
+      'The scheduled entry is due and still pending. Check your account transactions and sync status.';
+
+  @override
+  String get depositChangePayoutAccount => 'Change recipient account';
+
+  @override
+  String get depositNextInterestDate => 'Next interest payment date';
+
+  @override
+  String get depositNextPrincipal => 'Estimated principal next term';
+
+  @override
+  String get depositNextInterest => 'Estimated next net interest';
+
+  @override
+  String get depositHistory => 'Deposit history';
+
+  @override
+  String get depositRenewedEvent => 'Renewed';
+
+  @override
+  String get depositInterestEvent => 'Interest paid';
+
+  @override
+  String get depositRecordedPayout => 'Recorded payout (estimate)';
+
+  @override
+  String get depositAutoEstimateTag => 'Recorded from estimate';
+
+  @override
+  String get depositCorrectReceipt => 'Correct amount received';
+
+  @override
+  String get depositAutoUndoHint =>
+      'Undoing switches the deposit to manual recording to prevent a duplicate transaction.';
+
+  @override
+  String get tradeBrokerFee => 'Broker fee';
+
+  @override
+  String get tradeGrossAmount => 'Gross amount';
+
+  @override
+  String get investmentRealizedResult => 'Realized gain or loss';
+
+  @override
+  String get redeemDeposit => 'Redeem deposit';
+
+  @override
+  String get redeemedDeposits => 'Deposit redemption history';
+
+  @override
+  String get depositActualPayout => 'Actual amount received';
+
+  @override
+  String get depositPayoutDate => 'Redemption date';
+
+  @override
+  String get depositPayoutAccount => 'Recipient account';
+
+  @override
+  String get depositCreatePayout => 'Record a new redemption';
+
+  @override
+  String get depositLinkPayout => 'Link a transaction from history';
+
+  @override
+  String get depositNewPayoutHint =>
+      'The payout is added to the recipient account. The deposit leaves your active assets.';
+
+  @override
+  String get depositLinkedPayoutHint =>
+      'The payout is linked to an existing transaction. The account balance stays the same.';
+
+  @override
+  String get depositUndoPayout => 'Undo redemption';
+
+  @override
+  String get depositUndoPayoutHint =>
+      'This reactivates the deposit and reverses a payout recorded by MoneyWork. An existing linked transaction is kept.';
+
+  @override
+  String get investmentMovementDetails => 'Investment transaction details';
 
   @override
   String get creditPayInFull => 'Pay in full when billed';

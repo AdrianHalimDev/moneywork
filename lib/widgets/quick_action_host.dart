@@ -141,14 +141,14 @@ class _QuickActionHostState extends ConsumerState<QuickActionHost> {
       switch (action) {
         case AppQuickAction.expense:
         case AppQuickAction.income:
-          if (state.accounts.isEmpty) {
+          if (state.orderedAccounts.isEmpty) {
             await showAccountDialog(context, ref);
             if (!mounted || !context.mounted) return;
             final loaded = ref.read(appStateProvider);
             if (loaded.isLoading || loaded.hasError || !loaded.hasValue) return;
             state = loaded.requireValue;
             // Cancelling account creation also cancels this shortcut.
-            if (state.accounts.isEmpty) return;
+            if (state.orderedAccounts.isEmpty) return;
           }
           if (!mounted || !context.mounted) return;
           await showTransactionDialog(context, ref, state,

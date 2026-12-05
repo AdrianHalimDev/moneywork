@@ -52,13 +52,13 @@ class _Body extends ConsumerWidget {
   final AppState state;
 
   String _accountName(String id) {
-    final m = state.orderedAccounts.where((a) => a.id == id);
+    final m = state.accounts.where((a) => a.id == id);
     return m.isEmpty ? '-' : m.first.name;
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (state.orderedAccounts.isEmpty) {
+    if (state.orderedAccounts.isEmpty && state.recurring.isEmpty) {
       return EmptyState(
         icon: Icons.event_repeat_outlined,
         title: AppLocalizations.of(context)!.emptyAccountTitle,
@@ -73,11 +73,28 @@ class _Body extends ConsumerWidget {
       );
     }
 
-    final enabled = state.recurring.where((r) => r.enabled).toList();
-    final totalExpense = enabled
+    final now = DateTime.now();
+    final activeIds = {for (final a in state.orderedAccounts) a.id};
+    final recorded = {
+      for (final r in state.recurring)
+        if (r.recordedIn(state.transactions, now) != null) r.id,
+    };
+    final candidates = {
+      for (final r in state.recurring)
+        if (!recorded.contains(r.id))
+          r.id: state.transactions
+              .where((tx) => r.matchesUnlinkedTransaction(tx, now))
+              .toList(),
+    };
+    final pending = state.recurring.where((r) =>
+        r.enabled &&
+        r.hasActiveAccounts(activeIds) &&
+        !recorded.contains(r.id) &&
+        (candidates[r.id]?.isEmpty ?? true));
+    final totalExpense = pending
         .where((r) => r.type == TxType.expense)
         .fold<double>(0, (s, r) => s + r.amount);
-    final totalIncome = enabled
+    final totalIncome = pending
         .where((r) => r.type == TxType.income)
         .fold<double>(0, (s, r) => s + r.amount);
 
@@ -91,6 +108,10 @@ class _Body extends ConsumerWidget {
                 _RecurringTile(
                   recurring: r,
                   accountName: _accountName(r.accountId),
+                  recorded: recorded.contains(r.id),
+                  candidates: candidates[r.id] ?? const [],
+                  hasActiveAccounts: r.hasActiveAccounts(activeIds),
+                  period: now,
                   toAccountName: r.toAccountId == null
                       ? null
                       : _accountName(r.toAccountId!),
@@ -99,7 +120,7 @@ class _Body extends ConsumerWidget {
           ),
         ),
         _RunBar(
-          enabledCount: enabled.length,
+          pendingCount: pending.length,
           totalIncome: totalIncome,
           totalExpense: totalExpense,
         ),
@@ -112,14 +133,23 @@ class _RecurringTile extends ConsumerWidget {
   const _RecurringTile({
     required this.recurring,
     required this.accountName,
+    required this.recorded,
+    required this.candidates,
+    required this.hasActiveAccounts,
+    required this.period,
     this.toAccountName,
   });
   final RecurringTransaction recurring;
   final String accountName;
   final String? toAccountName;
+  final bool recorded;
+  final List<Transaction> candidates;
+  final bool hasActiveAccounts;
+  final DateTime period;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final (icon, color) = switch (recurring.type) {
       TxType.income => (Icons.south_west, AppTheme.income),
       TxType.expense => (Icons.north_east, AppTheme.expense),
@@ -135,11 +165,20 @@ class _RecurringTile extends ConsumerWidget {
     final scheduleText = dueDay == null
         ? _dueDayText(context, 'noDay')
         : '${_dueDayText(context, 'dayPrefix')} $dueDay';
+    final status = recorded
+        ? l10n.recurringRecordedThisMonth
+        : candidates.isNotEmpty
+            ? l10n.recurringNeedsReview
+            : l10n.recurringPendingThisMonth;
 
     return ListTile(
       leading: IconBadge(icon: icon, color: color),
       title: Text(recurring.label),
-      subtitle: Text('$sub · $scheduleText'),
+      subtitle: Text([
+        '$sub · $scheduleText',
+        status,
+        if (!hasActiveAccounts) l10n.recurringRequiresActiveAccount,
+      ].join('\n')),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -151,10 +190,35 @@ class _RecurringTile extends ConsumerWidget {
                       recurring.enabled ? null : TextDecoration.lineThrough)),
           Switch(
             value: recurring.enabled,
-            onChanged: (_) => ref
-                .read(appStateProvider.notifier)
-                .toggleRecurringEnabled(recurring.id),
+            onChanged: !hasActiveAccounts
+                ? null
+                : (_) => ref
+                    .read(appStateProvider.notifier)
+                    .toggleRecurringEnabled(recurring.id),
           ),
+          if (hasActiveAccounts &&
+              recurring.enabled &&
+              (recorded || candidates.isNotEmpty))
+            PopupMenuButton<_RecurringAction>(
+              onSelected: (action) => _handleAction(context, ref, action),
+              itemBuilder: (_) => [
+                if (recorded)
+                  PopupMenuItem(
+                    value: _RecurringAction.additional,
+                    child: Text(l10n.recurringRecordAdditional),
+                  )
+                else ...[
+                  PopupMenuItem(
+                    value: _RecurringAction.match,
+                    child: Text(l10n.recurringMatchTransaction),
+                  ),
+                  PopupMenuItem(
+                    value: _RecurringAction.recordNew,
+                    child: Text(l10n.recurringRecordNew),
+                  ),
+                ],
+              ],
+            ),
         ],
       ),
       onTap: () {
@@ -165,16 +229,97 @@ class _RecurringTile extends ConsumerWidget {
       },
     );
   }
+
+  Future<void> _handleAction(
+    BuildContext context,
+    WidgetRef ref,
+    _RecurringAction action,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final ctrl = ref.read(appStateProvider.notifier);
+    final isMatch = action == _RecurringAction.match;
+    final additional = action == _RecurringAction.additional;
+    try {
+      final String? error;
+      if (isMatch) {
+        final selected = await showDialog<Transaction>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: Text(l10n.recurringMatchTransaction),
+            children: [
+              for (final tx in candidates)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, tx),
+                  child: Text(
+                      '${Fmt.date(tx.date)} · ${formatVisibleMoney(ref, tx.amount)} · ${tx.note}'),
+                ),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context),
+                child: Text(l10n.cancelButton),
+              ),
+            ],
+          ),
+        );
+        if (selected == null || !context.mounted) return;
+        error = await ctrl.matchRecurringTransaction(
+          recurring.id,
+          selected.id,
+          month: period,
+        );
+      } else {
+        final title = additional
+            ? l10n.recurringRecordAdditional
+            : l10n.recurringRecordNew;
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(title),
+            content: Text(l10n.confirmRunContent('1')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(l10n.cancelButton),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(title),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !context.mounted) return;
+        error = await ctrl.recordRecurring(
+          recurring.id,
+          additional: additional,
+          date: DateTime.now(),
+        );
+      }
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(
+          content: Text(error ??
+              (isMatch ? l10n.recurringMatched : l10n.runSuccessAll('1'))),
+        ));
+      }
+    } catch (error) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+            SnackBar(content: Text('${l10n.snackFailed} $error')));
+      }
+    }
+  }
 }
+
+enum _RecurringAction { additional, match, recordNew }
 
 /// Bilah bawah berisi ringkasan & tombol jalankan semua.
 class _RunBar extends ConsumerWidget {
   const _RunBar({
-    required this.enabledCount,
+    required this.pendingCount,
     required this.totalIncome,
     required this.totalExpense,
   });
-  final int enabledCount;
+  final int pendingCount;
   final double totalIncome;
   final double totalExpense;
 
@@ -214,12 +359,12 @@ class _RunBar extends ConsumerWidget {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: enabledCount == 0
+              onPressed: pendingCount == 0
                   ? null
-                  : () => _confirmRun(context, ref, enabledCount),
+                  : () => _confirmRun(context, ref, pendingCount),
               icon: const Icon(Icons.playlist_add_check),
               label: Text(AppLocalizations.of(context)!
-                  .runAllBtn(enabledCount.toString())),
+                  .runAllBtn(pendingCount.toString())),
             ),
           ),
         ],
@@ -246,14 +391,30 @@ class _RunBar extends ConsumerWidget {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !context.mounted) return;
 
-    final result = await ref.read(appStateProvider.notifier).runAllRecurring();
-    final msg = result.skipped > 0
-        ? l10n.runSuccessWithSkip(
-            result.created.toString(), result.skipped.toString())
-        : l10n.runSuccessAll(result.created.toString());
-    messenger.showSnackBar(SnackBar(content: Text(msg)));
+    try {
+      final result =
+          await ref.read(appStateProvider.notifier).runAllRecurring();
+      if (!messenger.mounted) return;
+      final messages = [
+        if (result.skipped > 0)
+          l10n.runSuccessWithSkip(
+              result.created.toString(), result.skipped.toString())
+        else if (result.created > 0)
+          l10n.runSuccessAll(result.created.toString()),
+        if (result.alreadyRecorded > 0) l10n.recurringRecordedSkipped,
+        if (result.needsReview > 0) l10n.recurringNeedsReview,
+      ];
+      if (messages.isNotEmpty) {
+        messenger.showSnackBar(SnackBar(content: Text(messages.join(' '))));
+      }
+    } catch (error) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+            SnackBar(content: Text('${l10n.snackFailed} $error')));
+      }
+    }
   }
 }
 
@@ -274,9 +435,18 @@ Future<void> showRecurringDialog(
   final dueDayCtrl =
       TextEditingController(text: existing?.dueDay?.toString() ?? '');
   var type = existing?.type ?? TxType.expense;
-  var accountId = existing?.accountId ?? state.orderedAccounts.first.id;
-  String? toAccountId = existing?.toAccountId ??
-      (state.orderedAccounts.length > 1 ? state.orderedAccounts[1].id : null);
+  final accounts = state.orderedAccounts;
+  final activeIds = {for (final account in accounts) account.id};
+  var accountId = existing == null
+      ? accounts.firstOrNull?.id
+      : activeIds.contains(existing.accountId)
+          ? existing.accountId
+          : null;
+  String? toAccountId = existing == null
+      ? accounts.elementAtOrNull(1)?.id
+      : activeIds.contains(existing.toAccountId)
+          ? existing.toAccountId
+          : null;
   final isEdit = existing != null;
   final formKey = GlobalKey<FormState>();
 
@@ -366,11 +536,12 @@ Future<void> showRecurringDialog(
                             ? l10n.fromAccountLabel
                             : l10n.accountLabel),
                     items: [
-                      for (final a in state.orderedAccounts)
+                      for (final a in accounts)
                         DropdownMenuItem(value: a.id, child: Text(a.name)),
                     ],
-                    onChanged: (v) =>
-                        setState(() => accountId = v ?? accountId),
+                    onChanged: (v) => setState(() => accountId = v),
+                    validator: (v) =>
+                        v == null ? l10n.errorSelectAccount : null,
                   ),
                   if (type == TxType.transfer) ...[
                     const SizedBox(height: 12),
@@ -379,7 +550,7 @@ Future<void> showRecurringDialog(
                       decoration:
                           InputDecoration(labelText: l10n.toAccountLabel),
                       items: [
-                        for (final a in state.orderedAccounts)
+                        for (final a in accounts)
                           DropdownMenuItem(value: a.id, child: Text(a.name)),
                       ],
                       onChanged: (v) => setState(() => toAccountId = v),
@@ -417,39 +588,52 @@ Future<void> showRecurringDialog(
                         ),
                       const Spacer(),
                       FilledButton(
-                        onPressed: () {
-                          if (!formKey.currentState!.validate()) return;
-                          final amount = Fmt.tryParseInput(amountCtrl.text)!;
-                          final dueDay = int.tryParse(dueDayCtrl.text.trim());
-                          final ctrl = ref.read(appStateProvider.notifier);
-                          final isTransfer = type == TxType.transfer;
-                          if (isEdit) {
-                            ctrl.updateRecurring(existing.copyWith(
-                              label: labelCtrl.text.trim(),
-                              type: type,
-                              amount: amount,
-                              accountId: accountId,
-                              toAccountId: isTransfer ? toAccountId : null,
-                              clearToAccountId: !isTransfer,
-                              category:
-                                  isTransfer ? '' : categoryCtrl.text.trim(),
-                              dueDay: dueDay,
-                              clearDueDay: dueDay == null,
-                            ));
-                          } else {
-                            ctrl.addRecurring(
-                              label: labelCtrl.text.trim(),
-                              type: type,
-                              amount: amount,
-                              accountId: accountId,
-                              toAccountId: isTransfer ? toAccountId : null,
-                              category:
-                                  isTransfer ? '' : categoryCtrl.text.trim(),
-                              dueDay: dueDay,
-                            );
-                          }
-                          Navigator.pop(context);
-                        },
+                        onPressed: accounts.isEmpty
+                            ? null
+                            : () {
+                                final sourceId = accountId;
+                                if (!formKey.currentState!.validate() ||
+                                    sourceId == null) {
+                                  return;
+                                }
+                                final amount =
+                                    Fmt.tryParseInput(amountCtrl.text)!;
+                                final dueDay =
+                                    int.tryParse(dueDayCtrl.text.trim());
+                                final ctrl =
+                                    ref.read(appStateProvider.notifier);
+                                final isTransfer = type == TxType.transfer;
+                                if (isEdit) {
+                                  ctrl.updateRecurring(existing.copyWith(
+                                    label: labelCtrl.text.trim(),
+                                    type: type,
+                                    amount: amount,
+                                    accountId: sourceId,
+                                    toAccountId:
+                                        isTransfer ? toAccountId : null,
+                                    clearToAccountId: !isTransfer,
+                                    category: isTransfer
+                                        ? ''
+                                        : categoryCtrl.text.trim(),
+                                    dueDay: dueDay,
+                                    clearDueDay: dueDay == null,
+                                  ));
+                                } else {
+                                  ctrl.addRecurring(
+                                    label: labelCtrl.text.trim(),
+                                    type: type,
+                                    amount: amount,
+                                    accountId: sourceId,
+                                    toAccountId:
+                                        isTransfer ? toAccountId : null,
+                                    category: isTransfer
+                                        ? ''
+                                        : categoryCtrl.text.trim(),
+                                    dueDay: dueDay,
+                                  );
+                                }
+                                Navigator.pop(context);
+                              },
                         child: Text(isEdit ? l10n.saveButton : l10n.addButton),
                       ),
                     ],

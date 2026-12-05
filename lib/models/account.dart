@@ -34,6 +34,7 @@ class Account {
     this.balance = 0,
     this.accountNumber = '',
     this.institutionId,
+    this.archived = false,
     required this.createdAt,
   });
 
@@ -45,7 +46,11 @@ class Account {
   /// Nomor rekening / nomor HP e-wallet. Kosong untuk akun tunai.
   final String accountNumber;
   final String? institutionId;
+  final bool archived;
   final DateTime createdAt;
+
+  /// Ignore sub-cent floating-point residue from balance calculations.
+  bool get hasZeroBalance => balance.abs() < 0.000001;
 
   Account copyWith({
     String? name,
@@ -54,6 +59,7 @@ class Account {
     String? accountNumber,
     String? institutionId,
     bool clearInstitution = false,
+    bool? archived,
   }) {
     return Account(
       id: id,
@@ -63,6 +69,7 @@ class Account {
       accountNumber: accountNumber ?? this.accountNumber,
       institutionId:
           clearInstitution ? null : institutionId ?? this.institutionId,
+      archived: archived ?? this.archived,
       createdAt: createdAt,
     );
   }
@@ -74,6 +81,7 @@ class Account {
         'balance': balance,
         'accountNumber': accountNumber,
         if (institutionId != null) 'institutionId': institutionId,
+        if (archived) 'archived': true,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -84,6 +92,7 @@ class Account {
         balance: (json['balance'] as num).toDouble(),
         accountNumber: json['accountNumber'] as String? ?? '',
         institutionId: json['institutionId'] as String?,
+        archived: json['archived'] == true,
         createdAt: DateTime.parse(json['createdAt'] as String),
       );
 }

@@ -178,6 +178,24 @@ abstract class AppLocalizations {
   /// **'Impor mutasi rekening PDF'**
   String get tooltipImportStatementPdf;
 
+  /// No description provided for @statementVerified.
+  ///
+  /// In id, this message translates to:
+  /// **'Dicocokkan dengan mutasi PDF'**
+  String get statementVerified;
+
+  /// No description provided for @statementSaveFailed.
+  ///
+  /// In id, this message translates to:
+  /// **'Gagal menyimpan hasil tinjauan mutasi. Coba lagi.'**
+  String get statementSaveFailed;
+
+  /// No description provided for @importMatched.
+  ///
+  /// In id, this message translates to:
+  /// **'{count} baris dicocokkan ke transaksi yang ada.'**
+  String importMatched(int count);
+
   /// No description provided for @importSuccess.
   ///
   /// In id, this message translates to:
@@ -235,14 +253,98 @@ abstract class AppLocalizations {
   /// No description provided for @syncDiscardTitle.
   ///
   /// In id, this message translates to:
-  /// **'Buang perubahan yang belum tersimpan?'**
+  /// **'Muat versi cloud?'**
   String get syncDiscardTitle;
 
   /// No description provided for @syncDiscardBody.
   ///
   /// In id, this message translates to:
-  /// **'Versi cloud akan dimuat. Perubahan di perangkat ini yang gagal tersimpan akan hilang.'**
+  /// **'Perubahan yang tertunda akan disimpan sebagai salinan pemulihan terenkripsi di perangkat ini. Salinan terakhir tersedia setelah versi cloud dimuat.'**
   String get syncDiscardBody;
+
+  /// No description provided for @syncOfflineCopy.
+  ///
+  /// In id, this message translates to:
+  /// **'Menampilkan salinan di perangkat'**
+  String get syncOfflineCopy;
+
+  /// No description provided for @syncLastConfirmed.
+  ///
+  /// In id, this message translates to:
+  /// **'Sinkron terakhir {time}'**
+  String syncLastConfirmed(String time);
+
+  /// No description provided for @syncRecoveryAction.
+  ///
+  /// In id, this message translates to:
+  /// **'Lihat salinan pemulihan'**
+  String get syncRecoveryAction;
+
+  /// No description provided for @syncRecoveryTitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Salinan pemulihan'**
+  String get syncRecoveryTitle;
+
+  /// No description provided for @syncRecoveryUnavailable.
+  ///
+  /// In id, this message translates to:
+  /// **'Salinan pemulihan belum tersedia atau belum bisa dibuka.'**
+  String get syncRecoveryUnavailable;
+
+  /// No description provided for @syncRecoveryEmpty.
+  ///
+  /// In id, this message translates to:
+  /// **'Tidak ada perubahan tertunda dalam salinan ini.'**
+  String get syncRecoveryEmpty;
+
+  /// No description provided for @syncRecoveryManual.
+  ///
+  /// In id, this message translates to:
+  /// **'Periksa catatan ini saat memasukkan kembali perubahan yang terkait dengan tagihan, aset, atau transaksi lain.'**
+  String get syncRecoveryManual;
+
+  /// No description provided for @syncRestoreEntry.
+  ///
+  /// In id, this message translates to:
+  /// **'Catat kembali transaksi'**
+  String get syncRestoreEntry;
+
+  /// No description provided for @syncRestoreConfirm.
+  ///
+  /// In id, this message translates to:
+  /// **'MoneyWork akan memeriksa rekening dan saldo saat ini sebelum mencatat transaksi kembali.'**
+  String get syncRestoreConfirm;
+
+  /// No description provided for @syncRestoreDone.
+  ///
+  /// In id, this message translates to:
+  /// **'Transaksi dicatat kembali.'**
+  String get syncRestoreDone;
+
+  /// No description provided for @syncDeviceVersion.
+  ///
+  /// In id, this message translates to:
+  /// **'Perangkat'**
+  String get syncDeviceVersion;
+
+  /// No description provided for @syncCloudVersion.
+  ///
+  /// In id, this message translates to:
+  /// **'Cloud'**
+  String get syncCloudVersion;
+
+  /// No description provided for @syncMissingRecord.
+  ///
+  /// In id, this message translates to:
+  /// **'Tidak ada catatan'**
+  String get syncMissingRecord;
+
+  /// No description provided for @syncChangedRecord.
+  ///
+  /// In id, this message translates to:
+  /// **'Catatan'**
+  String get syncChangedRecord;
 
   /// No description provided for @syncCancel.
   ///
@@ -631,7 +733,7 @@ abstract class AppLocalizations {
   /// No description provided for @reminderSubtitle.
   ///
   /// In id, this message translates to:
-  /// **'Ingatkan catat transaksi harian & jadwal menabung'**
+  /// **'Catat transaksi, menabung, dan cek jatuh tempo deposito'**
   String get reminderSubtitle;
 
   /// No description provided for @reminderTimeTitle.
@@ -1414,6 +1516,90 @@ abstract class AppLocalizations {
   /// **'Pengeluaran per Kategori'**
   String get expenseByCategory;
 
+  /// No description provided for @reportCashFlowMode.
+  ///
+  /// In id, this message translates to:
+  /// **'Arus Kas'**
+  String get reportCashFlowMode;
+
+  /// No description provided for @reportSpendingMode.
+  ///
+  /// In id, this message translates to:
+  /// **'Belanja'**
+  String get reportSpendingMode;
+
+  /// No description provided for @reportCashFlowHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Uang masuk dan keluar rekening menurut tanggal transaksi, termasuk pembayaran kartu.'**
+  String get reportCashFlowHint;
+
+  /// No description provided for @reportSpendingHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Belanja termasuk nilai penuh transaksi kartu pada bulan pembelian.'**
+  String get reportSpendingHint;
+
+  /// No description provided for @reportSpendingSixMonths.
+  ///
+  /// In id, this message translates to:
+  /// **'Belanja 6 Bulan'**
+  String get reportSpendingSixMonths;
+
+  /// No description provided for @reportCardPaymentCategory.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembayaran kartu kredit'**
+  String get reportCardPaymentCategory;
+
+  /// No description provided for @reportCardCategoryOptional.
+  ///
+  /// In id, this message translates to:
+  /// **'Kategori (opsional)'**
+  String get reportCardCategoryOptional;
+
+  /// No description provided for @reportSourceLabel.
+  ///
+  /// In id, this message translates to:
+  /// **'Rekening atau kartu'**
+  String get reportSourceLabel;
+
+  /// No description provided for @reportCardPurchasesSheet.
+  ///
+  /// In id, this message translates to:
+  /// **'Belanja Kartu'**
+  String get reportCardPurchasesSheet;
+
+  /// No description provided for @reportInstallmentsSheet.
+  ///
+  /// In id, this message translates to:
+  /// **'Jadwal Cicilan'**
+  String get reportInstallmentsSheet;
+
+  /// No description provided for @reportPurchaseId.
+  ///
+  /// In id, this message translates to:
+  /// **'ID Belanja'**
+  String get reportPurchaseId;
+
+  /// No description provided for @reportInstallmentPaidAmount.
+  ///
+  /// In id, this message translates to:
+  /// **'Nominal Terbayar'**
+  String get reportInstallmentPaidAmount;
+
+  /// No description provided for @reportInstallmentCharged.
+  ///
+  /// In id, this message translates to:
+  /// **'Nominal Cicilan'**
+  String get reportInstallmentCharged;
+
+  /// No description provided for @reportDepositResult.
+  ///
+  /// In id, this message translates to:
+  /// **'Hasil deposito di luar pokok'**
+  String get reportDepositResult;
+
   /// No description provided for @summaryIncome.
   ///
   /// In id, this message translates to:
@@ -1551,6 +1737,60 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Edit Template'**
   String get editTemplate;
+
+  /// No description provided for @recurringRecordedThisMonth.
+  ///
+  /// In id, this message translates to:
+  /// **'Sudah dicatat bulan ini'**
+  String get recurringRecordedThisMonth;
+
+  /// No description provided for @recurringPendingThisMonth.
+  ///
+  /// In id, this message translates to:
+  /// **'Belum dicatat bulan ini'**
+  String get recurringPendingThisMonth;
+
+  /// No description provided for @recurringNeedsReview.
+  ///
+  /// In id, this message translates to:
+  /// **'Periksa transaksi yang mungkin sudah dicatat'**
+  String get recurringNeedsReview;
+
+  /// No description provided for @recurringRequiresActiveAccount.
+  ///
+  /// In id, this message translates to:
+  /// **'Pilih rekening aktif untuk template ini'**
+  String get recurringRequiresActiveAccount;
+
+  /// No description provided for @recurringRecordAdditional.
+  ///
+  /// In id, this message translates to:
+  /// **'Catat tambahan'**
+  String get recurringRecordAdditional;
+
+  /// No description provided for @recurringMatchTransaction.
+  ///
+  /// In id, this message translates to:
+  /// **'Cocokkan transaksi'**
+  String get recurringMatchTransaction;
+
+  /// No description provided for @recurringRecordNew.
+  ///
+  /// In id, this message translates to:
+  /// **'Catat transaksi baru'**
+  String get recurringRecordNew;
+
+  /// No description provided for @recurringMatched.
+  ///
+  /// In id, this message translates to:
+  /// **'Transaksi ditautkan ke tagihan rutin.'**
+  String get recurringMatched;
+
+  /// No description provided for @recurringRecordedSkipped.
+  ///
+  /// In id, this message translates to:
+  /// **'Tagihan yang sudah dicatat dilewati.'**
+  String get recurringRecordedSkipped;
 
   /// No description provided for @templateNameHint.
   ///
@@ -2374,6 +2614,24 @@ abstract class AppLocalizations {
   /// **'Pengingat dimatikan.'**
   String get reminderDisabled;
 
+  /// No description provided for @reminderSaveFailed.
+  ///
+  /// In id, this message translates to:
+  /// **'Gagal menyimpan pengaturan pengingat. Coba lagi.'**
+  String get reminderSaveFailed;
+
+  /// No description provided for @depositReminderTitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Deposito jatuh tempo'**
+  String get depositReminderTitle;
+
+  /// No description provided for @depositReminderBody.
+  ///
+  /// In id, this message translates to:
+  /// **'{name} sudah jatuh tempo. Cek pencairannya di Aset.'**
+  String depositReminderBody(String name);
+
   /// No description provided for @reminderDailySetTo.
   ///
   /// In id, this message translates to:
@@ -2421,6 +2679,54 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Periksa & pasang versi terbaru'**
   String get updateCheckDesc;
+
+  /// No description provided for @updateInvalidApk.
+  ///
+  /// In id, this message translates to:
+  /// **'APK tidak cocok dengan rilis MoneyWork. Coba unduh lagi.'**
+  String get updateInvalidApk;
+
+  /// No description provided for @updateDownloadFailed.
+  ///
+  /// In id, this message translates to:
+  /// **'Gagal mengunduh pembaruan. Periksa koneksi lalu coba lagi.'**
+  String get updateDownloadFailed;
+
+  /// No description provided for @installUpdateAgain.
+  ///
+  /// In id, this message translates to:
+  /// **'Pasang lagi'**
+  String get installUpdateAgain;
+
+  /// No description provided for @webUpdateCheckDesc.
+  ///
+  /// In id, this message translates to:
+  /// **'Periksa apakah versi MoneyWork di web sudah diperbarui'**
+  String get webUpdateCheckDesc;
+
+  /// No description provided for @webUpdateCurrent.
+  ///
+  /// In id, this message translates to:
+  /// **'Versi web {version}'**
+  String webUpdateCurrent(String version);
+
+  /// No description provided for @webUpdateWaitForSync.
+  ///
+  /// In id, this message translates to:
+  /// **'Tunggu sampai data selesai tersinkron sebelum memuat ulang.'**
+  String get webUpdateWaitForSync;
+
+  /// No description provided for @webUpdateReloadConfirm.
+  ///
+  /// In id, this message translates to:
+  /// **'Muat ulang untuk memakai versi terbaru. Pastikan catatan yang sedang diisi sudah disimpan.'**
+  String get webUpdateReloadConfirm;
+
+  /// No description provided for @webUpdateReload.
+  ///
+  /// In id, this message translates to:
+  /// **'Muat ulang'**
+  String get webUpdateReload;
 
   /// No description provided for @renameTitle.
   ///
@@ -2842,11 +3148,77 @@ abstract class AppLocalizations {
   /// **'Saldo akun akan disesuaikan kembali. Tindakan ini tidak bisa dibatalkan.'**
   String get deleteTransactionWarning;
 
+  /// No description provided for @deleteWishContributionWarning.
+  ///
+  /// In id, this message translates to:
+  /// **'Saldo rekening dan progres wishlist akan dikoreksi.'**
+  String get deleteWishContributionWarning;
+
+  /// No description provided for @deleteLegacyWishContributionHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Jika transaksi lama ini memang setoran wishlist, pilih target yang progresnya akan dikurangi.'**
+  String get deleteLegacyWishContributionHint;
+
+  /// No description provided for @deleteLegacyWishOnlyTransaction.
+  ///
+  /// In id, this message translates to:
+  /// **'Hapus transaksi saja'**
+  String get deleteLegacyWishOnlyTransaction;
+
   /// No description provided for @deleteAccountWarning.
   ///
   /// In id, this message translates to:
-  /// **'Semua transaksi terkait akun ini juga akan dihapus.'**
+  /// **'Rekening kosong ini akan dihapus permanen.'**
   String get deleteAccountWarning;
+
+  /// No description provided for @archiveAccount.
+  ///
+  /// In id, this message translates to:
+  /// **'Arsipkan rekening'**
+  String get archiveAccount;
+
+  /// No description provided for @archiveAccountRequiresZero.
+  ///
+  /// In id, this message translates to:
+  /// **'Saldo rekening harus Rp0 sebelum diarsipkan.'**
+  String get archiveAccountRequiresZero;
+
+  /// No description provided for @archiveAccountConfirm.
+  ///
+  /// In id, this message translates to:
+  /// **'Riwayat rekening tetap bisa dibuka dari arsip. Aktifkan kembali rekening untuk mencatat transaksi baru.'**
+  String get archiveAccountConfirm;
+
+  /// No description provided for @archivedAccountRecurring.
+  ///
+  /// In id, this message translates to:
+  /// **'Tagihan rutin berikut akan dijeda. Aktifkan kembali dari menu Tagihan Rutin jika diperlukan.'**
+  String get archivedAccountRecurring;
+
+  /// No description provided for @archivedAccounts.
+  ///
+  /// In id, this message translates to:
+  /// **'Rekening arsip'**
+  String get archivedAccounts;
+
+  /// No description provided for @archivedAccountStatus.
+  ///
+  /// In id, this message translates to:
+  /// **'Rekening diarsipkan'**
+  String get archivedAccountStatus;
+
+  /// No description provided for @reactivateAccount.
+  ///
+  /// In id, this message translates to:
+  /// **'Aktifkan kembali'**
+  String get reactivateAccount;
+
+  /// No description provided for @reactivateAccountToEditTransaction.
+  ///
+  /// In id, this message translates to:
+  /// **'Aktifkan kembali rekening terkait sebelum mengubah riwayatnya.'**
+  String get reactivateAccountToEditTransaction;
 
   /// No description provided for @labelAccountName.
   ///
@@ -4557,6 +4929,240 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Estimasi bunga sederhana berdasarkan hari kalender ÷ 365, setelah pajak. Nilai berhenti bertambah saat jatuh tempo.'**
   String get depositEstimateHint;
+
+  /// No description provided for @depositRenewalMode.
+  ///
+  /// In id, this message translates to:
+  /// **'Jenis perpanjangan'**
+  String get depositRenewalMode;
+
+  /// No description provided for @depositManualMode.
+  ///
+  /// In id, this message translates to:
+  /// **'Manual'**
+  String get depositManualMode;
+
+  /// No description provided for @depositNonAroHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Pokok dan bunga bersih masuk ke rekening saat jatuh tempo.'**
+  String get depositNonAroHint;
+
+  /// No description provided for @depositAroHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Pokok diperpanjang dan bunga bersih masuk ke rekening.'**
+  String get depositAroHint;
+
+  /// No description provided for @depositAroPlusHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Bunga bersih menambah pokok saat diperpanjang.'**
+  String get depositAroPlusHint;
+
+  /// No description provided for @depositAutoRecordHint.
+  ///
+  /// In id, this message translates to:
+  /// **'MoneyWork mencatat estimasi saat aplikasi aktif. Sesuaikan bunga dan pajak dengan ketentuan bank.'**
+  String get depositAutoRecordHint;
+
+  /// No description provided for @depositRenewalTenor.
+  ///
+  /// In id, this message translates to:
+  /// **'Tenor perpanjangan (bulan)'**
+  String get depositRenewalTenor;
+
+  /// No description provided for @depositInterestTiming.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembayaran bunga'**
+  String get depositInterestTiming;
+
+  /// No description provided for @depositInterestMonthly.
+  ///
+  /// In id, this message translates to:
+  /// **'Setiap bulan (BCA)'**
+  String get depositInterestMonthly;
+
+  /// No description provided for @depositInterestAtMaturity.
+  ///
+  /// In id, this message translates to:
+  /// **'Saat jatuh tempo (blu)'**
+  String get depositInterestAtMaturity;
+
+  /// No description provided for @depositPickPayoutAccount.
+  ///
+  /// In id, this message translates to:
+  /// **'Pilih rekening tujuan yang aktif.'**
+  String get depositPickPayoutAccount;
+
+  /// No description provided for @depositAutoAccountNeeded.
+  ///
+  /// In id, this message translates to:
+  /// **'Pilih rekening aktif agar pencatatan otomatis berlanjut.'**
+  String get depositAutoAccountNeeded;
+
+  /// No description provided for @depositAutoPending.
+  ///
+  /// In id, this message translates to:
+  /// **'Jadwal sudah tiba dan masih menunggu pencatatan. Periksa transaksi rekening dan status sinkronisasi.'**
+  String get depositAutoPending;
+
+  /// No description provided for @depositChangePayoutAccount.
+  ///
+  /// In id, this message translates to:
+  /// **'Ubah rekening tujuan'**
+  String get depositChangePayoutAccount;
+
+  /// No description provided for @depositNextInterestDate.
+  ///
+  /// In id, this message translates to:
+  /// **'Tanggal bunga berikutnya'**
+  String get depositNextInterestDate;
+
+  /// No description provided for @depositNextPrincipal.
+  ///
+  /// In id, this message translates to:
+  /// **'Estimasi pokok tenor berikutnya'**
+  String get depositNextPrincipal;
+
+  /// No description provided for @depositNextInterest.
+  ///
+  /// In id, this message translates to:
+  /// **'Estimasi bunga bersih berikutnya'**
+  String get depositNextInterest;
+
+  /// No description provided for @depositHistory.
+  ///
+  /// In id, this message translates to:
+  /// **'Riwayat deposito'**
+  String get depositHistory;
+
+  /// No description provided for @depositRenewedEvent.
+  ///
+  /// In id, this message translates to:
+  /// **'Diperpanjang'**
+  String get depositRenewedEvent;
+
+  /// No description provided for @depositInterestEvent.
+  ///
+  /// In id, this message translates to:
+  /// **'Bunga dibayarkan'**
+  String get depositInterestEvent;
+
+  /// No description provided for @depositRecordedPayout.
+  ///
+  /// In id, this message translates to:
+  /// **'Pencairan tercatat (estimasi)'**
+  String get depositRecordedPayout;
+
+  /// No description provided for @depositAutoEstimateTag.
+  ///
+  /// In id, this message translates to:
+  /// **'Tercatat dari estimasi'**
+  String get depositAutoEstimateTag;
+
+  /// No description provided for @depositCorrectReceipt.
+  ///
+  /// In id, this message translates to:
+  /// **'Koreksi dana diterima'**
+  String get depositCorrectReceipt;
+
+  /// No description provided for @depositAutoUndoHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembatalan mengubah deposito ke pencatatan manual agar transaksi tidak tercatat ulang.'**
+  String get depositAutoUndoHint;
+
+  /// No description provided for @tradeBrokerFee.
+  ///
+  /// In id, this message translates to:
+  /// **'Biaya broker'**
+  String get tradeBrokerFee;
+
+  /// No description provided for @tradeGrossAmount.
+  ///
+  /// In id, this message translates to:
+  /// **'Nilai bruto'**
+  String get tradeGrossAmount;
+
+  /// No description provided for @investmentRealizedResult.
+  ///
+  /// In id, this message translates to:
+  /// **'Laba atau rugi terealisasi'**
+  String get investmentRealizedResult;
+
+  /// No description provided for @redeemDeposit.
+  ///
+  /// In id, this message translates to:
+  /// **'Cairkan deposito'**
+  String get redeemDeposit;
+
+  /// No description provided for @redeemedDeposits.
+  ///
+  /// In id, this message translates to:
+  /// **'Riwayat pencairan deposito'**
+  String get redeemedDeposits;
+
+  /// No description provided for @depositActualPayout.
+  ///
+  /// In id, this message translates to:
+  /// **'Dana aktual diterima'**
+  String get depositActualPayout;
+
+  /// No description provided for @depositPayoutDate.
+  ///
+  /// In id, this message translates to:
+  /// **'Tanggal pencairan'**
+  String get depositPayoutDate;
+
+  /// No description provided for @depositPayoutAccount.
+  ///
+  /// In id, this message translates to:
+  /// **'Rekening tujuan'**
+  String get depositPayoutAccount;
+
+  /// No description provided for @depositCreatePayout.
+  ///
+  /// In id, this message translates to:
+  /// **'Catat pencairan baru'**
+  String get depositCreatePayout;
+
+  /// No description provided for @depositLinkPayout.
+  ///
+  /// In id, this message translates to:
+  /// **'Tautkan transaksi dari riwayat'**
+  String get depositLinkPayout;
+
+  /// No description provided for @depositNewPayoutHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Dana yang dicatat masuk ke rekening tujuan. Deposito berhenti dihitung sebagai aset aktif.'**
+  String get depositNewPayoutHint;
+
+  /// No description provided for @depositLinkedPayoutHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Pencairan ditautkan ke transaksi yang sudah ada. Saldo rekening tetap sama.'**
+  String get depositLinkedPayoutHint;
+
+  /// No description provided for @depositUndoPayout.
+  ///
+  /// In id, this message translates to:
+  /// **'Batalkan pencairan'**
+  String get depositUndoPayout;
+
+  /// No description provided for @depositUndoPayoutHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Pengembalian ini mengaktifkan deposito kembali. Dana pencairan yang dibuat MoneyWork dibatalkan. Jika pencairan ditautkan, transaksi asal tetap tersimpan.'**
+  String get depositUndoPayoutHint;
+
+  /// No description provided for @investmentMovementDetails.
+  ///
+  /// In id, this message translates to:
+  /// **'Rincian transaksi investasi'**
+  String get investmentMovementDetails;
 
   /// No description provided for @creditPayInFull.
   ///

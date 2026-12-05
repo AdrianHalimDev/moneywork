@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:moneywork/l10n/app_localizations.dart';
@@ -40,6 +42,61 @@ enum InvestmentType {
 /// Jumlah lembar saham dalam satu lot di Bursa Efek Indonesia.
 const int sharesPerLot = 100;
 
+enum DepositRenewalMode { nonAro, aro, aroPlus }
+
+enum DepositEventKind { interest, renewal }
+
+@immutable
+class DepositEvent {
+  const DepositEvent({
+    required this.date,
+    required this.kind,
+    required this.interest,
+    required this.principalBefore,
+    required this.principalAfter,
+    this.transactionId,
+    this.isEstimated = true,
+  });
+
+  final DateTime date;
+  final DepositEventKind kind;
+  final double interest;
+  final double principalBefore;
+  final double principalAfter;
+  final String? transactionId;
+  final bool isEstimated;
+
+  DepositEvent copyWith({double? interest, bool? isEstimated}) => DepositEvent(
+        date: date,
+        kind: kind,
+        interest: interest ?? this.interest,
+        principalBefore: principalBefore,
+        principalAfter: principalAfter,
+        transactionId: transactionId,
+        isEstimated: isEstimated ?? this.isEstimated,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'date': date.toIso8601String(),
+        'kind': kind.name,
+        'interest': interest,
+        'principalBefore': principalBefore,
+        'principalAfter': principalAfter,
+        if (transactionId != null) 'transactionId': transactionId,
+        'isEstimated': isEstimated,
+      };
+
+  factory DepositEvent.fromJson(Map<String, dynamic> json) => DepositEvent(
+        date: DateTime.parse(json['date'] as String),
+        kind: DepositEventKind.values.byName(json['kind'] as String),
+        interest: (json['interest'] as num).toDouble(),
+        principalBefore: (json['principalBefore'] as num).toDouble(),
+        principalAfter: (json['principalAfter'] as num).toDouble(),
+        transactionId: json['transactionId'] as String?,
+        isEstimated: json['isEstimated'] != false,
+      );
+}
+
 @immutable
 class DepositTerms {
   const DepositTerms({
@@ -47,15 +104,119 @@ class DepositTerms {
     required this.maturityDate,
     required this.annualRate,
     required this.taxRate,
+    this.payout,
+    this.renewalMode,
+    this.payoutAccountId,
+    this.tenorMonths,
+    this.monthlyInterest = false,
+    this.renewalDay,
+    this.events = const [],
   });
 
   final DateTime startDate;
   final DateTime maturityDate;
   final double annualRate;
   final double taxRate;
+  final DepositPayout? payout;
+  final DepositRenewalMode? renewalMode;
+  final String? payoutAccountId;
+  final int? tenorMonths;
+  final bool monthlyInterest;
+  final int? renewalDay;
+  final List<DepositEvent> events;
+
+  DepositTerms withPayout(DepositPayout? value) =>
+      copyWith(payout: value, clearPayout: value == null);
+
+  DepositTerms copyWith({
+    DateTime? startDate,
+    DateTime? maturityDate,
+    double? annualRate,
+    double? taxRate,
+    DepositPayout? payout,
+    bool clearPayout = false,
+    DepositRenewalMode? renewalMode,
+    bool clearRenewalMode = false,
+    String? payoutAccountId,
+    bool clearPayoutAccount = false,
+    int? tenorMonths,
+    bool clearTenorMonths = false,
+    bool? monthlyInterest,
+    int? renewalDay,
+    bool clearRenewalDay = false,
+    List<DepositEvent>? events,
+  }) =>
+      DepositTerms(
+        startDate: startDate ?? this.startDate,
+        maturityDate: maturityDate ?? this.maturityDate,
+        annualRate: annualRate ?? this.annualRate,
+        taxRate: taxRate ?? this.taxRate,
+        payout: clearPayout ? null : payout ?? this.payout,
+        renewalMode: clearRenewalMode ? null : renewalMode ?? this.renewalMode,
+        payoutAccountId:
+            clearPayoutAccount ? null : payoutAccountId ?? this.payoutAccountId,
+        tenorMonths: clearTenorMonths ? null : tenorMonths ?? this.tenorMonths,
+        monthlyInterest: monthlyInterest ?? this.monthlyInterest,
+        renewalDay: clearRenewalDay ? null : renewalDay ?? this.renewalDay,
+        events: events ?? this.events,
+      );
 
   static DateTime _calendarDay(DateTime date) =>
       DateTime.utc(date.year, date.month, date.day);
+
+  static int _daysInMonth(int year, int month) =>
+      DateTime.utc(year, month + 1, 0).day;
+
+  /// Retain the original day when a shorter month clamps a due date.
+  int get anchorDay {
+    final maxDay = _daysInMonth(maturityDate.year, maturityDate.month);
+    return renewalDay ??
+        (maturityDate.day == math.min(startDate.day, maxDay)
+            ? startDate.day
+            : maturityDate.day);
+  }
+
+  DateTime _monthAfter(DateTime date, int months) {
+    final month = DateTime(date.year, date.month + months);
+    return DateTime(month.year, month.month,
+        math.min(anchorDay, _daysInMonth(month.year, month.month)));
+  }
+
+  DateTime? _creditedThrough({DateTime? through}) {
+    final start = _calendarDay(startDate);
+    final maturity = _calendarDay(maturityDate);
+    final cutoff = through == null ? maturity : _calendarDay(through);
+    DateTime? credited;
+    for (final event in events) {
+      final day = _calendarDay(event.date);
+      if (event.kind == DepositEventKind.interest &&
+          day.isAfter(start) &&
+          day.isBefore(maturity) &&
+          !day.isAfter(cutoff) &&
+          (credited == null || day.isAfter(credited))) {
+        credited = day;
+      }
+    }
+    return credited;
+  }
+
+  DateTime? get nextEventDate {
+    if (renewalMode == null || payout != null) return null;
+    final maturity = DateUtils.dateOnly(maturityDate);
+    if (renewalMode == DepositRenewalMode.aro && monthlyInterest) {
+      final monthlyDue = _monthAfter(_creditedThrough() ?? startDate, 1);
+      if (monthlyDue.isBefore(maturity)) return monthlyDue;
+    }
+    return maturity;
+  }
+
+  DateTime followingMaturity() {
+    final months = tenorMonths;
+    if (months == null || months < 1) {
+      throw StateError('Tenor perpanjangan deposito belum diatur.');
+    }
+    return _monthAfter(maturityDate, months);
+  }
 
   bool get isValid =>
       _calendarDay(maturityDate).isAfter(_calendarDay(startDate)) &&
@@ -64,7 +225,14 @@ class DepositTerms {
       annualRate <= 100 &&
       taxRate.isFinite &&
       taxRate >= 0 &&
-      taxRate <= 100;
+      taxRate <= 100 &&
+      (renewalDay == null || (renewalDay! >= 1 && renewalDay! <= 31)) &&
+      ((renewalMode != DepositRenewalMode.nonAro &&
+              renewalMode != DepositRenewalMode.aro) ||
+          (payoutAccountId?.trim().isNotEmpty ?? false)) &&
+      ((renewalMode != DepositRenewalMode.aro &&
+              renewalMode != DepositRenewalMode.aroPlus) ||
+          (tenorMonths != null && tenorMonths! >= 1));
 
   ({double gross, double tax, double net, double value}) estimate(
       double principal, DateTime through) {
@@ -80,11 +248,28 @@ class DepositTerms {
     return (gross: gross, tax: tax, net: net, value: principal + net);
   }
 
+  /// Subtract the estimate through the last booked payment, even when that
+  /// payment was later corrected to the actual amount received from the bank.
+  double interestDue(double principal, DateTime day) {
+    final net = estimate(principal, day).net;
+    final credited = _creditedThrough(through: day);
+    if (credited == null) return net;
+    return math.max(0.0, net - estimate(principal, credited).net);
+  }
+
   Map<String, dynamic> toJson() => {
         'startDate': startDate.toIso8601String(),
         'maturityDate': maturityDate.toIso8601String(),
         'annualRate': annualRate,
         'taxRate': taxRate,
+        if (payout != null) 'payout': payout!.toJson(),
+        if (renewalMode != null) 'renewalMode': renewalMode!.name,
+        if (payoutAccountId != null) 'payoutAccountId': payoutAccountId,
+        if (tenorMonths != null) 'tenorMonths': tenorMonths,
+        if (monthlyInterest) 'monthlyInterest': true,
+        if (renewalDay != null) 'renewalDay': renewalDay,
+        if (events.isNotEmpty)
+          'events': events.map((event) => event.toJson()).toList(),
       };
 
   factory DepositTerms.fromJson(Map<String, dynamic> json) => DepositTerms(
@@ -92,6 +277,55 @@ class DepositTerms {
         maturityDate: DateTime.parse(json['maturityDate'] as String),
         annualRate: (json['annualRate'] as num).toDouble(),
         taxRate: (json['taxRate'] as num).toDouble(),
+        payout: switch (json['payout']) {
+          final Map<String, dynamic> value => DepositPayout.fromJson(value),
+          _ => null,
+        },
+        renewalMode: DepositRenewalMode.values
+            .where((mode) => mode.name == json['renewalMode'])
+            .firstOrNull,
+        payoutAccountId: json['payoutAccountId'] as String?,
+        tenorMonths: (json['tenorMonths'] as num?)?.toInt(),
+        monthlyInterest: json['monthlyInterest'] == true,
+        renewalDay: (json['renewalDay'] as num?)?.toInt(),
+        events: List.unmodifiable(((json['events'] as List?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(DepositEvent.fromJson)),
+      );
+}
+
+@immutable
+class DepositPayout {
+  const DepositPayout(
+      {required this.transactionId,
+      required this.date,
+      required this.amount,
+      this.isEstimated = false});
+
+  final String transactionId;
+  final DateTime date;
+  final double amount;
+  final bool isEstimated;
+
+  DepositPayout copyWith({double? amount, bool? isEstimated}) => DepositPayout(
+        transactionId: transactionId,
+        date: date,
+        amount: amount ?? this.amount,
+        isEstimated: isEstimated ?? this.isEstimated,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'transactionId': transactionId,
+        'date': date.toIso8601String(),
+        'amount': amount,
+        if (isEstimated) 'isEstimated': true,
+      };
+
+  factory DepositPayout.fromJson(Map<String, dynamic> json) => DepositPayout(
+        transactionId: json['transactionId'] as String,
+        date: DateTime.parse(json['date'] as String),
+        amount: (json['amount'] as num).toDouble(),
+        isEstimated: json['isEstimated'] == true,
       );
 }
 
@@ -116,6 +350,7 @@ class Investment {
   final double buyPrice;
   final double currentPrice;
   final DepositTerms? deposit;
+  bool get isRedeemed => deposit?.payout != null;
 
   /// Simbol untuk pembaruan harga otomatis.
   /// Crypto: id CoinGecko (mis. "bitcoin"). Saham: kode (mis. "BBCA").
@@ -129,8 +364,13 @@ class Investment {
   /// Deposito memakai bunga bersih berjalan. Aset lain memakai harga terakhir.
   double get marketValue => valueOn(DateTime.now());
 
-  double valueOn(DateTime day) =>
-      deposit?.estimate(cost, day).value ?? quantity * currentPrice;
+  double valueOn(DateTime day) {
+    if (isRedeemed) return 0;
+    final terms = deposit;
+    return terms == null
+        ? quantity * currentPrice
+        : cost + terms.interestDue(cost, day);
+  }
 
   /// Keuntungan/kerugian dalam Rupiah.
   double get gain => marketValue - cost;
@@ -176,7 +416,7 @@ class Investment {
             : type.name,
         'quantity': quantity,
         'buyPrice': buyPrice,
-        'currentPrice': currentPrice,
+        'currentPrice': isRedeemed ? 0 : currentPrice,
         'ticker': ticker,
         if (deposit != null) 'deposit': deposit!.toJson(),
         'updatedAt': updatedAt.toIso8601String(),

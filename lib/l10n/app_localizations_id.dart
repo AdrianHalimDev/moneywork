@@ -48,6 +48,18 @@ class AppLocalizationsId extends AppLocalizations {
   String get tooltipImportStatementPdf => 'Impor mutasi rekening PDF';
 
   @override
+  String get statementVerified => 'Dicocokkan dengan mutasi PDF';
+
+  @override
+  String get statementSaveFailed =>
+      'Gagal menyimpan hasil tinjauan mutasi. Coba lagi.';
+
+  @override
+  String importMatched(int count) {
+    return '$count baris dicocokkan ke transaksi yang ada.';
+  }
+
+  @override
   String importSuccess(int count) {
     return '$count transaksi ditambahkan. Periksa status penyimpanan.';
   }
@@ -79,11 +91,59 @@ class AppLocalizationsId extends AppLocalizations {
   String get syncLoadCloud => 'Muat versi cloud';
 
   @override
-  String get syncDiscardTitle => 'Buang perubahan yang belum tersimpan?';
+  String get syncDiscardTitle => 'Muat versi cloud?';
 
   @override
   String get syncDiscardBody =>
-      'Versi cloud akan dimuat. Perubahan di perangkat ini yang gagal tersimpan akan hilang.';
+      'Perubahan yang tertunda akan disimpan sebagai salinan pemulihan terenkripsi di perangkat ini. Salinan terakhir tersedia setelah versi cloud dimuat.';
+
+  @override
+  String get syncOfflineCopy => 'Menampilkan salinan di perangkat';
+
+  @override
+  String syncLastConfirmed(String time) {
+    return 'Sinkron terakhir $time';
+  }
+
+  @override
+  String get syncRecoveryAction => 'Lihat salinan pemulihan';
+
+  @override
+  String get syncRecoveryTitle => 'Salinan pemulihan';
+
+  @override
+  String get syncRecoveryUnavailable =>
+      'Salinan pemulihan belum tersedia atau belum bisa dibuka.';
+
+  @override
+  String get syncRecoveryEmpty =>
+      'Tidak ada perubahan tertunda dalam salinan ini.';
+
+  @override
+  String get syncRecoveryManual =>
+      'Periksa catatan ini saat memasukkan kembali perubahan yang terkait dengan tagihan, aset, atau transaksi lain.';
+
+  @override
+  String get syncRestoreEntry => 'Catat kembali transaksi';
+
+  @override
+  String get syncRestoreConfirm =>
+      'MoneyWork akan memeriksa rekening dan saldo saat ini sebelum mencatat transaksi kembali.';
+
+  @override
+  String get syncRestoreDone => 'Transaksi dicatat kembali.';
+
+  @override
+  String get syncDeviceVersion => 'Perangkat';
+
+  @override
+  String get syncCloudVersion => 'Cloud';
+
+  @override
+  String get syncMissingRecord => 'Tidak ada catatan';
+
+  @override
+  String get syncChangedRecord => 'Catatan';
 
   @override
   String get syncCancel => 'Batal';
@@ -283,7 +343,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get reminderSubtitle =>
-      'Ingatkan catat transaksi harian & jadwal menabung';
+      'Catat transaksi, menabung, dan cek jatuh tempo deposito';
 
   @override
   String get reminderTimeTitle => 'Jam pengingat harian';
@@ -703,6 +763,50 @@ class AppLocalizationsId extends AppLocalizations {
   String get expenseByCategory => 'Pengeluaran per Kategori';
 
   @override
+  String get reportCashFlowMode => 'Arus Kas';
+
+  @override
+  String get reportSpendingMode => 'Belanja';
+
+  @override
+  String get reportCashFlowHint =>
+      'Uang masuk dan keluar rekening menurut tanggal transaksi, termasuk pembayaran kartu.';
+
+  @override
+  String get reportSpendingHint =>
+      'Belanja termasuk nilai penuh transaksi kartu pada bulan pembelian.';
+
+  @override
+  String get reportSpendingSixMonths => 'Belanja 6 Bulan';
+
+  @override
+  String get reportCardPaymentCategory => 'Pembayaran kartu kredit';
+
+  @override
+  String get reportCardCategoryOptional => 'Kategori (opsional)';
+
+  @override
+  String get reportSourceLabel => 'Rekening atau kartu';
+
+  @override
+  String get reportCardPurchasesSheet => 'Belanja Kartu';
+
+  @override
+  String get reportInstallmentsSheet => 'Jadwal Cicilan';
+
+  @override
+  String get reportPurchaseId => 'ID Belanja';
+
+  @override
+  String get reportInstallmentPaidAmount => 'Nominal Terbayar';
+
+  @override
+  String get reportInstallmentCharged => 'Nominal Cicilan';
+
+  @override
+  String get reportDepositResult => 'Hasil deposito di luar pokok';
+
+  @override
   String get summaryIncome => 'Pemasukan';
 
   @override
@@ -783,6 +887,35 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get editTemplate => 'Edit Template';
+
+  @override
+  String get recurringRecordedThisMonth => 'Sudah dicatat bulan ini';
+
+  @override
+  String get recurringPendingThisMonth => 'Belum dicatat bulan ini';
+
+  @override
+  String get recurringNeedsReview =>
+      'Periksa transaksi yang mungkin sudah dicatat';
+
+  @override
+  String get recurringRequiresActiveAccount =>
+      'Pilih rekening aktif untuk template ini';
+
+  @override
+  String get recurringRecordAdditional => 'Catat tambahan';
+
+  @override
+  String get recurringMatchTransaction => 'Cocokkan transaksi';
+
+  @override
+  String get recurringRecordNew => 'Catat transaksi baru';
+
+  @override
+  String get recurringMatched => 'Transaksi ditautkan ke tagihan rutin.';
+
+  @override
+  String get recurringRecordedSkipped => 'Tagihan yang sudah dicatat dilewati.';
 
   @override
   String get templateNameHint => 'mis. Netflix, Listrik, Nabung';
@@ -1235,6 +1368,18 @@ class AppLocalizationsId extends AppLocalizations {
   String get reminderDisabled => 'Pengingat dimatikan.';
 
   @override
+  String get reminderSaveFailed =>
+      'Gagal menyimpan pengaturan pengingat. Coba lagi.';
+
+  @override
+  String get depositReminderTitle => 'Deposito jatuh tempo';
+
+  @override
+  String depositReminderBody(String name) {
+    return '$name sudah jatuh tempo. Cek pencairannya di Aset.';
+  }
+
+  @override
   String reminderDailySetTo(String time) {
     return 'Pengingat harian diatur ke $time.';
   }
@@ -1262,6 +1407,37 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get updateCheckDesc => 'Periksa & pasang versi terbaru';
+
+  @override
+  String get updateInvalidApk =>
+      'APK tidak cocok dengan rilis MoneyWork. Coba unduh lagi.';
+
+  @override
+  String get updateDownloadFailed =>
+      'Gagal mengunduh pembaruan. Periksa koneksi lalu coba lagi.';
+
+  @override
+  String get installUpdateAgain => 'Pasang lagi';
+
+  @override
+  String get webUpdateCheckDesc =>
+      'Periksa apakah versi MoneyWork di web sudah diperbarui';
+
+  @override
+  String webUpdateCurrent(String version) {
+    return 'Versi web $version';
+  }
+
+  @override
+  String get webUpdateWaitForSync =>
+      'Tunggu sampai data selesai tersinkron sebelum memuat ulang.';
+
+  @override
+  String get webUpdateReloadConfirm =>
+      'Muat ulang untuk memakai versi terbaru. Pastikan catatan yang sedang diisi sudah disimpan.';
+
+  @override
+  String get webUpdateReload => 'Muat ulang';
 
   @override
   String get renameTitle => 'Ubah Nama';
@@ -1507,8 +1683,47 @@ class AppLocalizationsId extends AppLocalizations {
       'Saldo akun akan disesuaikan kembali. Tindakan ini tidak bisa dibatalkan.';
 
   @override
+  String get deleteWishContributionWarning =>
+      'Saldo rekening dan progres wishlist akan dikoreksi.';
+
+  @override
+  String get deleteLegacyWishContributionHint =>
+      'Jika transaksi lama ini memang setoran wishlist, pilih target yang progresnya akan dikurangi.';
+
+  @override
+  String get deleteLegacyWishOnlyTransaction => 'Hapus transaksi saja';
+
+  @override
   String get deleteAccountWarning =>
-      'Semua transaksi terkait akun ini juga akan dihapus.';
+      'Rekening kosong ini akan dihapus permanen.';
+
+  @override
+  String get archiveAccount => 'Arsipkan rekening';
+
+  @override
+  String get archiveAccountRequiresZero =>
+      'Saldo rekening harus Rp0 sebelum diarsipkan.';
+
+  @override
+  String get archiveAccountConfirm =>
+      'Riwayat rekening tetap bisa dibuka dari arsip. Aktifkan kembali rekening untuk mencatat transaksi baru.';
+
+  @override
+  String get archivedAccountRecurring =>
+      'Tagihan rutin berikut akan dijeda. Aktifkan kembali dari menu Tagihan Rutin jika diperlukan.';
+
+  @override
+  String get archivedAccounts => 'Rekening arsip';
+
+  @override
+  String get archivedAccountStatus => 'Rekening diarsipkan';
+
+  @override
+  String get reactivateAccount => 'Aktifkan kembali';
+
+  @override
+  String get reactivateAccountToEditTransaction =>
+      'Aktifkan kembali rekening terkait sebelum mengubah riwayatnya.';
 
   @override
   String get labelAccountName => 'Nama rekening';
@@ -2438,6 +2653,133 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get depositEstimateHint =>
       'Estimasi bunga sederhana berdasarkan hari kalender ÷ 365, setelah pajak. Nilai berhenti bertambah saat jatuh tempo.';
+
+  @override
+  String get depositRenewalMode => 'Jenis perpanjangan';
+
+  @override
+  String get depositManualMode => 'Manual';
+
+  @override
+  String get depositNonAroHint =>
+      'Pokok dan bunga bersih masuk ke rekening saat jatuh tempo.';
+
+  @override
+  String get depositAroHint =>
+      'Pokok diperpanjang dan bunga bersih masuk ke rekening.';
+
+  @override
+  String get depositAroPlusHint =>
+      'Bunga bersih menambah pokok saat diperpanjang.';
+
+  @override
+  String get depositAutoRecordHint =>
+      'MoneyWork mencatat estimasi saat aplikasi aktif. Sesuaikan bunga dan pajak dengan ketentuan bank.';
+
+  @override
+  String get depositRenewalTenor => 'Tenor perpanjangan (bulan)';
+
+  @override
+  String get depositInterestTiming => 'Pembayaran bunga';
+
+  @override
+  String get depositInterestMonthly => 'Setiap bulan (BCA)';
+
+  @override
+  String get depositInterestAtMaturity => 'Saat jatuh tempo (blu)';
+
+  @override
+  String get depositPickPayoutAccount => 'Pilih rekening tujuan yang aktif.';
+
+  @override
+  String get depositAutoAccountNeeded =>
+      'Pilih rekening aktif agar pencatatan otomatis berlanjut.';
+
+  @override
+  String get depositAutoPending =>
+      'Jadwal sudah tiba dan masih menunggu pencatatan. Periksa transaksi rekening dan status sinkronisasi.';
+
+  @override
+  String get depositChangePayoutAccount => 'Ubah rekening tujuan';
+
+  @override
+  String get depositNextInterestDate => 'Tanggal bunga berikutnya';
+
+  @override
+  String get depositNextPrincipal => 'Estimasi pokok tenor berikutnya';
+
+  @override
+  String get depositNextInterest => 'Estimasi bunga bersih berikutnya';
+
+  @override
+  String get depositHistory => 'Riwayat deposito';
+
+  @override
+  String get depositRenewedEvent => 'Diperpanjang';
+
+  @override
+  String get depositInterestEvent => 'Bunga dibayarkan';
+
+  @override
+  String get depositRecordedPayout => 'Pencairan tercatat (estimasi)';
+
+  @override
+  String get depositAutoEstimateTag => 'Tercatat dari estimasi';
+
+  @override
+  String get depositCorrectReceipt => 'Koreksi dana diterima';
+
+  @override
+  String get depositAutoUndoHint =>
+      'Pembatalan mengubah deposito ke pencatatan manual agar transaksi tidak tercatat ulang.';
+
+  @override
+  String get tradeBrokerFee => 'Biaya broker';
+
+  @override
+  String get tradeGrossAmount => 'Nilai bruto';
+
+  @override
+  String get investmentRealizedResult => 'Laba atau rugi terealisasi';
+
+  @override
+  String get redeemDeposit => 'Cairkan deposito';
+
+  @override
+  String get redeemedDeposits => 'Riwayat pencairan deposito';
+
+  @override
+  String get depositActualPayout => 'Dana aktual diterima';
+
+  @override
+  String get depositPayoutDate => 'Tanggal pencairan';
+
+  @override
+  String get depositPayoutAccount => 'Rekening tujuan';
+
+  @override
+  String get depositCreatePayout => 'Catat pencairan baru';
+
+  @override
+  String get depositLinkPayout => 'Tautkan transaksi dari riwayat';
+
+  @override
+  String get depositNewPayoutHint =>
+      'Dana yang dicatat masuk ke rekening tujuan. Deposito berhenti dihitung sebagai aset aktif.';
+
+  @override
+  String get depositLinkedPayoutHint =>
+      'Pencairan ditautkan ke transaksi yang sudah ada. Saldo rekening tetap sama.';
+
+  @override
+  String get depositUndoPayout => 'Batalkan pencairan';
+
+  @override
+  String get depositUndoPayoutHint =>
+      'Pengembalian ini mengaktifkan deposito kembali. Dana pencairan yang dibuat MoneyWork dibatalkan. Jika pencairan ditautkan, transaksi asal tetap tersimpan.';
+
+  @override
+  String get investmentMovementDetails => 'Rincian transaksi investasi';
 
   @override
   String get creditPayInFull => 'Bayar penuh saat ditagih';

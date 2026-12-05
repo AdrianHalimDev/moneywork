@@ -83,6 +83,7 @@ class _DashboardBody extends ConsumerWidget {
     final reminders = Reminders.build(
         transactions: state.transactions,
         wishlist: state.wishlist,
+        investments: state.investments,
         now: now,
         l10n: l10n);
     final savingTargets =
@@ -527,11 +528,7 @@ class _RecentTable extends ConsumerWidget {
 }
 
 String _accountName(AppState state, String id) =>
-    state.orderedAccounts
-        .where((a) => a.id == id)
-        .map((a) => a.name)
-        .firstOrNull ??
-    '-';
+    state.accounts.where((a) => a.id == id).firstOrNull?.name ?? '-';
 
 Color _transactionColor(BuildContext context, TxType type) => switch (type) {
       TxType.income => Theme.of(context).colorScheme.primary,

@@ -54,23 +54,34 @@ class StatementImportApproval {
     required this.accountId,
     required this.rows,
     required this.applyToBalance,
+    this.matches = const [],
   });
 
   final String accountId;
   final List<StatementTransactionDraft> rows;
+  final List<StatementImportMatch> matches;
 
   /// `false` untuk mutasi historis yang sudah tercermin pada saldo saat ini.
   final bool applyToBalance;
 }
 
+class StatementImportMatch {
+  const StatementImportMatch({required this.draft, required this.transaction});
+
+  final StatementTransactionDraft draft;
+  final Transaction transaction;
+}
+
 class StatementImportResult {
   const StatementImportResult({
     this.importedCount = 0,
+    this.matchedCount = 0,
     this.skippedCount = 0,
     this.error,
   });
 
   final int importedCount;
+  final int matchedCount;
   final int skippedCount;
   final String? error;
 }
@@ -110,12 +121,14 @@ class ReviewedStatementRow {
     required this.possibleDuplicate,
     this.duplicateInFile = false,
     this.alreadyImported = false,
+    this.candidates = const [],
   });
 
   final StatementTransactionDraft draft;
   final bool possibleDuplicate;
   final bool duplicateInFile;
   final bool alreadyImported;
+  final List<Transaction> candidates;
 }
 
 class BankStatementImportException implements Exception {
@@ -302,61 +315,108 @@ class BankStatementImportService {
     required List<StatementTransactionDraft> imported,
     required List<Transaction> existing,
   }) {
-    final existingKeys = <String>{};
+    final existingByMovement = <(TxType, double), List<Transaction>>{};
+    final importedKeys = <String>{};
     for (final tx in existing) {
-      if (tx.type == TxType.transfer) {
-        if (tx.accountId == accountId) {
-          existingKeys.add(_duplicateKey(
-              tx.date, TxType.expense, tx.amount, tx.note));
-        }
-        if (tx.toAccountId == accountId) {
-          existingKeys.add(_duplicateKey(
-              tx.date, TxType.income, tx.amount, tx.note));
-        }
-      } else if (tx.accountId == accountId) {
-        existingKeys.add(_duplicateKey(tx.date, tx.type, tx.amount, tx.note));
+      if (tx.statementKeyFor(accountId) case final key?) {
+        importedKeys.add(key);
       }
+      final direction = _direction(tx, accountId);
+      final amount = _checkedMoney(tx.amount);
+      if (direction == null || amount == null) continue;
+      (existingByMovement[(direction, amount)] ??= []).add(tx);
     }
-    final importedKeys = <String>{
-      for (final tx in existing)
-        if (tx.accountId == accountId && tx.statementImportKey != null)
-          tx.statementImportKey!,
-    };
     final seenInFile = <String>{};
     return [
       for (final row in imported)
-        _reviewRow(row, existingKeys, seenInFile, importedKeys),
+        _reviewRow(
+          row,
+          accountId,
+          existingByMovement[(row.type, _checkedMoney(row.amount) ?? 0)] ??
+              const [],
+          seenInFile,
+          importedKeys,
+        ),
     ];
   }
 
   static ReviewedStatementRow _reviewRow(
     StatementTransactionDraft row,
-    Set<String> existingKeys,
+    String accountId,
+    List<Transaction> existing,
     Set<String> seenInFile,
     Set<String> importedKeys,
   ) {
     final key = _duplicateKey(row.date, row.type, row.amount, row.note);
     final inFile = !seenInFile.add(key);
-    final alreadyImported = row.importKey != null &&
-        importedKeys.contains(row.importKey);
+    final alreadyImported =
+        row.importKey != null && importedKeys.contains(row.importKey);
+    final similar =
+        existing.where((tx) => _dayDistance(row.date, tx.date) <= 7);
+    final candidates = alreadyImported || row.importKey == null
+        ? <Transaction>[]
+        : similar.where((tx) => tx.statementKeyFor(accountId) == null).toList()
+      ..sort((a, b) {
+        final days = _dayDistance(row.date, a.date)
+            .compareTo(_dayDistance(row.date, b.date));
+        if (days != 0) return days;
+        final label = _labelMatch(row, b).compareTo(_labelMatch(row, a));
+        return label == 0 ? a.id.compareTo(b.id) : label;
+      });
     return ReviewedStatementRow(
       draft: row,
-      possibleDuplicate: alreadyImported || inFile || existingKeys.contains(key),
+      possibleDuplicate: alreadyImported || inFile || similar.isNotEmpty,
       duplicateInFile: inFile,
       alreadyImported: alreadyImported,
+      candidates: candidates,
     );
+  }
+
+  static bool canMatch(StatementTransactionDraft row, Transaction transaction,
+      String accountId) {
+    final amount = _checkedMoney(row.amount);
+    return row.importKey != null &&
+        amount != null &&
+        amount > 0 &&
+        _checkedMoney(transaction.amount) == amount &&
+        _direction(transaction, accountId) == row.type &&
+        _dayDistance(row.date, transaction.date) <= 7 &&
+        transaction.statementKeyFor(accountId) == null;
+  }
+
+  static TxType? _direction(Transaction transaction, String accountId) {
+    if (transaction.type != TxType.transfer) {
+      return transaction.accountId == accountId ? transaction.type : null;
+    }
+    if (transaction.accountId == accountId) return TxType.expense;
+    return transaction.toAccountId == accountId ? TxType.income : null;
+  }
+
+  static int _dayDistance(DateTime left, DateTime right) =>
+      DateTime.utc(left.year, left.month, left.day)
+          .difference(DateTime.utc(right.year, right.month, right.day))
+          .inDays
+          .abs();
+
+  static int _labelMatch(StatementTransactionDraft row, Transaction tx) {
+    final label = _normalizedDescription(tx.note);
+    final reference = _normalizedDescription(row.reference ?? '');
+    if (reference.isNotEmpty && label.contains(reference)) return 2;
+    return label == _normalizedDescription(row.note) ? 1 : 0;
   }
 
   static String _duplicateKey(
       DateTime date, TxType type, double amount, String description) {
     final day = '${date.year}-${date.month}-${date.day}';
     final cents = (amount * 100).round();
-    final normalized = description.toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), ' ');
-    return '$day|${type.name}|$cents|$normalized';
+    return '$day|${type.name}|$cents|${_normalizedDescription(description)}';
   }
+
+  static String _normalizedDescription(String description) => description
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim()
+      .replaceAll(RegExp(r'\s+'), ' ');
 
   static DateTime? parseIsoDate(Object? value) {
     if (value is! String) return null;

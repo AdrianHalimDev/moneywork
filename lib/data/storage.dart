@@ -15,6 +15,43 @@ abstract class StorageBackend {
   Future<void> clear();
 }
 
+/// User-visible descriptions of conflicting records. Keys are kept for
+/// matching and are never shown in the interface.
+class SyncRecordDifference {
+  SyncRecordDifference(
+    this.key, {
+    required Map<String, dynamic>? local,
+    required Map<String, dynamic>? server,
+  })  : localTitle = _title(local),
+        serverTitle = _title(server),
+        inLocal = local != null,
+        inServer = server != null;
+
+  final String key;
+  final String? localTitle;
+  final String? serverTitle;
+  final bool inLocal;
+  final bool inServer;
+
+  String get collection => key.split('/').first;
+
+  static String? _title(Map<String, dynamic>? record) {
+    if (record == null) return null;
+    for (final field in [
+      'name',
+      'personName',
+      'label',
+      'merchant',
+      'note',
+      'category'
+    ]) {
+      final value = record[field];
+      if (value is String && value.trim().isNotEmpty) return value;
+    }
+    return null;
+  }
+}
+
 /// Satu preferensi memakai record/revisi sendiri agar pengurutan tidak
 /// mengubah saldo atau berkonflik dengan pembaruan harga dan tema.
 enum DisplayOrderKind {

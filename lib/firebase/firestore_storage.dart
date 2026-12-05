@@ -11,8 +11,9 @@ import 'record_codec.dart';
 /// Perubahan pada dokumen yang sama dari perangkat lain tidak boleh diam-diam
 /// ditimpa. Pengguna dapat memuat ulang lalu mengulangi tindakan tersebut.
 class SyncConflictException implements Exception {
-  const SyncConflictException(this.message);
+  const SyncConflictException(this.message, {this.records = const []});
   final String message;
+  final List<SyncRecordDifference> records;
 
   @override
   String toString() => message;
@@ -78,6 +79,8 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
   bool _needsMigration = false;
   bool lastReadFromCache = false;
   bool hasPendingLocalChanges = false;
+  bool hasRecovery = false;
+  DateTime? lastServerSyncAt;
   AppState? _latestLocalState;
   Future<void> _cacheWriteTail = Future.value();
 
@@ -133,12 +136,13 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
   @override
   Future<AppState> load() async {
     if (!KeyManager.instance.isUnlocked) return const AppState();
+    hasRecovery = await _offline.hasRecovery();
     final local = await _offline.load();
     // Perubahan yang belum dikirim selalu didahulukan. Memuat server lebih
     // dahulu akan menghilangkan pekerjaan offline saat aplikasi dibuka lagi.
     if (local?.pending == true) return _restoreOffline(local!);
     try {
-      return await _load(const GetOptions(source: Source.server));
+      return await loadFromServer();
     } on FirebaseException catch (error) {
       if (error.code != 'unavailable' && error.code != 'deadline-exceeded') {
         rethrow;
@@ -150,10 +154,25 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
 
   /// Saat pengguna sengaja mengganti perubahan lokal dengan versi cloud,
   /// jangan diam-diam memakai cache offline yang mungkin usang.
-  Future<AppState> loadFromServer() =>
-      _load(const GetOptions(source: Source.server));
+  Future<AppState> loadFromServer({bool checkpointPending = false}) async {
+    if (hasPendingLocalChanges) {
+      if (!checkpointPending) {
+        throw StateError('Masih ada perubahan lokal yang belum tersinkron.');
+      }
+      await _cacheWriteTail;
+      final snapshot = await _offline.load();
+      if (snapshot == null || !snapshot.pending) {
+        throw StateError('Salinan perubahan lokal belum dapat diverifikasi.');
+      }
+      await _offline.saveRecovery(snapshot);
+      hasRecovery = true;
+    }
+    return acceptServerSnapshot(await readServerSnapshot());
+  }
 
-  AppState _restoreOffline(OfflineSnapshot snapshot) {
+  Future<OfflineSnapshot?> loadRecovery() => _offline.loadRecovery();
+
+  AppState _restoreOffline(OfflineSnapshot snapshot, {bool fromCache = true}) {
     _baseline = Map<String, Map<String, dynamic>>.from(snapshot.baseline);
     _revisions
       ..clear()
@@ -162,7 +181,8 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     _needsMigration = snapshot.needsMigration;
     hasPendingLocalChanges = snapshot.pending;
     _latestLocalState = snapshot.pending ? snapshot.state : null;
-    lastReadFromCache = true;
+    lastReadFromCache = fromCache;
+    lastServerSyncAt = snapshot.lastServerSyncAt;
     return snapshot.state;
   }
 
@@ -176,13 +196,19 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
       pending: pending,
       needsMigration: _needsMigration,
       legacySource: _legacySource,
+      lastServerSyncAt: lastServerSyncAt,
+      capturedAt: DateTime.now().toUtc(),
     );
+    await _writeSnapshot(snapshot);
+    hasPendingLocalChanges = pending;
+  }
+
+  Future<void> _writeSnapshot(OfflineSnapshot snapshot) async {
     final write = _cacheWriteTail.catchError((Object _) {}).then(
           (_) => _offline.save(snapshot),
         );
     _cacheWriteTail = write;
     await write;
-    hasPendingLocalChanges = pending;
   }
 
   /// Tulis perubahan lokal terenkripsi sebelum UI menganggapnya berhasil.
@@ -192,18 +218,14 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     await _storeOffline(state, pending: true);
   }
 
-  Future<AppState> _load(GetOptions options) async {
-    // Gerbang kunci memuat ulang controller setelah DEK tersedia. Jangan
-    // pernah menafsirkan ciphertext yang terkunci sebagai state kosong untuk
-    // kemudian ditulis kembali.
-    if (!KeyManager.instance.isUnlocked) return const AppState();
+  /// Network reads do not mutate the baseline. Use the result only after
+  /// checking that no new local work started in the meantime.
+  Future<OfflineSnapshot> readServerSnapshot() async {
+    const options = GetOptions(source: Source.server);
+    final dek = await KeyManager.instance.requireDek();
     final schema = await _schema.get(options);
-    lastReadFromCache = schema.metadata.isFromCache;
     if (schema.data()?['version'] == 2) {
-      final dek = await KeyManager.instance.requireDek();
       final snapshots = await _loadRecords(options);
-      lastReadFromCache |=
-          snapshots.any((snapshot) => snapshot.metadata.isFromCache);
       final records = <String, Map<String, dynamic>>{};
       final revisions = <String, int>{};
       for (final doc in snapshots.expand((snapshot) => snapshot.docs)) {
@@ -219,21 +241,17 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
         );
         revisions[key] = (data['revision'] as num?)?.toInt() ?? 0;
       }
-      _baseline = records;
-      _revisions
-        ..clear()
-        ..addAll(revisions);
-      _legacySource = null;
-      _needsMigration = false;
-      final state = RecordCodec.decode(records);
-      _latestLocalState = null;
-      await _storeOffline(state, pending: false);
-      lastReadFromCache = false;
-      return state;
+      return OfflineSnapshot(
+        state: RecordCodec.decode(records),
+        baseline: records,
+        revisions: revisions,
+        pending: false,
+        needsMigration: false,
+        lastServerSyncAt: DateTime.now().toUtc(),
+      );
     }
 
     final legacy = await _legacy.get(options);
-    lastReadFromCache |= legacy.metadata.isFromCache;
     final data = legacy.data();
     AppState state;
     if (data == null || data.isEmpty) {
@@ -246,21 +264,26 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
       if (encrypted is! Map) {
         throw const FormatException('Dokumen data lama tidak valid.');
       }
-      final dek = await KeyManager.instance.requireDek();
       final json = await CryptoService.instance.decrypt(
         EncryptedPayload.fromJson(Map<String, dynamic>.from(encrypted)),
         dek,
       );
       state = AppState.fromJson(json);
     }
-    _baseline = RecordCodec.encode(state);
-    _revisions.clear();
-    _legacySource = data;
-    _needsMigration = true;
-    _latestLocalState = null;
-    await _storeOffline(state, pending: false);
-    lastReadFromCache = false;
-    return state;
+    return OfflineSnapshot(
+      state: state,
+      baseline: RecordCodec.encode(state),
+      revisions: const {},
+      pending: false,
+      needsMigration: true,
+      legacySource: data,
+      lastServerSyncAt: DateTime.now().toUtc(),
+    );
+  }
+
+  Future<AppState> acceptServerSnapshot(OfflineSnapshot snapshot) async {
+    await _writeSnapshot(snapshot);
+    return _restoreOffline(snapshot, fromCache: false);
   }
 
   Future<void> _migrate() async {
@@ -396,14 +419,31 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
         for (final key in operationKeys) {
           remote[key] = await transaction.get(_record(key));
         }
+        final differences = <SyncRecordDifference>[];
         for (final key in operationKeys) {
           final expected = _revisions[key];
           final current = remote[key]!.data()?['revision'];
           if (expected == null ? remote[key]!.exists : current != expected) {
-            throw SyncConflictException(
-              'Data $key berubah di perangkat lain. Muat ulang sebelum mengulangi perubahan.',
-            );
+            final serverCiphertext = remote[key]!.data()?['encrypted'];
+            final server = serverCiphertext is Map
+                ? await CryptoService.instance.decrypt(
+                    EncryptedPayload.fromJson(
+                        Map<String, dynamic>.from(serverCiphertext)),
+                    dek,
+                  )
+                : null;
+            differences.add(SyncRecordDifference(
+              key,
+              local: desired[key] ?? _baseline![key],
+              server: server,
+            ));
           }
+        }
+        if (differences.isNotEmpty) {
+          throw SyncConflictException(
+            'Beberapa catatan berubah di perangkat lain.',
+            records: differences,
+          );
         }
         for (final key in operationKeys) {
           if (desired[key] == null) {
@@ -450,6 +490,9 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
             key.startsWith('debts/') ||
             RecordCodec.isCardRecord(key) ||
             key.startsWith('receivables/') ||
+            key.startsWith('investments/') ||
+            RecordCodec.isDepositRecord(key) ||
+            key.startsWith('wishlist/') ||
             key.startsWith('accounts/'))) {
       throw StateError(
           'Perubahan terlalu banyak untuk disimpan sekaligus dengan aman. '
@@ -474,6 +517,7 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     final latest = _latestLocalState;
     final isLatest = latest == null ||
         const DeepCollectionEquality().equals(latest.toJson(), saved.toJson());
+    if (isLatest) lastServerSyncAt = DateTime.now().toUtc();
     await _storeOffline(isLatest ? saved : latest, pending: !isLatest);
     if (isLatest && identical(_latestLocalState, latest)) {
       _latestLocalState = null;
@@ -502,6 +546,8 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     _needsMigration = true;
     await _offline.clear();
     hasPendingLocalChanges = false;
+    hasRecovery = false;
+    lastServerSyncAt = null;
     _latestLocalState = null;
   }
 }

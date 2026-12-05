@@ -23,10 +23,13 @@ class ReportScreen extends ConsumerStatefulWidget {
 
 class _ReportScreenState extends ConsumerState<ReportScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  ReportMode _mode = ReportMode.cashFlow;
 
-  void _showExportSheet(BuildContext context, AppState state,
-      MonthlySummary summary, List<CategorySlice> categories) {
+  void _showExportSheet(
+      BuildContext context, AppState state, List<ReportRow> rows) {
     DateTime selectedMonth = _month;
+    final mode = _mode;
+    final l10n = AppLocalizations.of(context)!;
     String selectedFormat = 'pdf'; // 'pdf', 'xlsx', or 'xlsx_all'
 
     showModalBottomSheet(
@@ -45,6 +48,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                       style: Theme.of(ctx).textTheme.titleLarge),
                   const SizedBox(height: 16),
                   if (selectedFormat != 'xlsx_all') ...[
+                    Text(mode.label(l10n),
+                        style: Theme.of(ctx).textTheme.titleSmall),
                     Text(AppLocalizations.of(ctx)!.exportPeriodLabel,
                         style: Theme.of(ctx).textTheme.titleSmall),
                     _MonthPicker(
@@ -97,43 +102,34 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
 
                         if (selectedFormat == 'xlsx_all') {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                                content: Text(
-                                    AppLocalizations.of(ctx)!.snackPrepBackup)),
+                            SnackBar(content: Text(l10n.snackPrepBackup)),
                           );
-                          await ExportService.exportAllToExcel(
-                              state, AppLocalizations.of(context)!);
+                          await ExportService.exportAllToExcel(state, l10n);
                           return;
                         }
 
                         final monthStr = Fmt.monthYear(selectedMonth);
-                        final filteredTx = state.transactions
-                            .where((t) =>
-                                t.date.year == selectedMonth.year &&
-                                t.date.month == selectedMonth.month)
-                            .toList();
+                        final report = Report.periodFor(
+                            rows, selectedMonth, l10n.categoryOther);
 
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                              content: Text(AppLocalizations.of(ctx)!
-                                  .snackPrepMonth(monthStr))),
+                              content: Text(l10n.snackPrepMonth(monthStr))),
                         );
 
                         if (selectedFormat == 'pdf') {
                           await ExportService.exportTransactionsToPDF(
-                            transactions: filteredTx,
-                            accounts: state.orderedAccounts,
+                            report: report,
+                            mode: mode,
                             periodName: monthStr,
-                            summary: summary,
-                            categories: categories,
-                            l10n: AppLocalizations.of(context)!,
+                            l10n: l10n,
                           );
                         } else {
                           await ExportService.exportTransactionsToExcel(
-                            transactions: filteredTx,
-                            accounts: state.orderedAccounts,
+                            report: report,
+                            mode: mode,
                             periodName: monthStr,
-                            l10n: AppLocalizations.of(context)!,
+                            l10n: l10n,
                           );
                         }
                       },
@@ -152,10 +148,11 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(appStateProvider).valueOrNull ?? const AppState();
     final hidden = ref.watch(amountsHiddenProvider);
-    final summary = Report.forMonth(state.transactions, _month);
-    final categories = Report.expenseByCategory(state.transactions, _month,
-        categoryFallback: AppLocalizations.of(context)!.categoryOther);
-    final series = Report.lastMonths(state.transactions, _month, count: 6);
+    final l10n = AppLocalizations.of(context)!;
+    final spending = _mode == ReportMode.spending;
+    final rows = Report.rows(state, _mode, l10n);
+    final report = Report.periodFor(rows, _month, l10n.categoryOther);
+    final series = Report.monthlySeries(rows, _month);
 
     return Scaffold(
       appBar: AppBar(
@@ -165,8 +162,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           IconButton(
             icon: const Icon(Icons.download),
             tooltip: AppLocalizations.of(context)!.tooltipExport,
-            onPressed: () =>
-                _showExportSheet(context, state, summary, categories),
+            onPressed: () => _showExportSheet(context, state, rows),
           ),
         ],
       ),
@@ -174,20 +170,43 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
+            SegmentedButton<ReportMode>(
+              segments: [
+                for (final mode in ReportMode.values)
+                  ButtonSegment(
+                    value: mode,
+                    label: Text(mode.label(l10n)),
+                  ),
+              ],
+              selected: {_mode},
+              onSelectionChanged: (modes) =>
+                  setState(() => _mode = modes.first),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                spending ? l10n.reportSpendingHint : l10n.reportCashFlowHint,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
             _MonthPicker(
               month: _month,
               onChanged: (m) => setState(() => _month = m),
             ),
             const SizedBox(height: 12),
-            _SummaryCard(summary: summary),
+            _SummaryCard(
+              summary: report.summary,
+              spending: spending,
+              depositResult: report.depositResult,
+            ),
             const SizedBox(height: 16),
-            Text(AppLocalizations.of(context)!.cashFlow6Months,
+            Text(spending ? l10n.reportSpendingSixMonths : l10n.cashFlow6Months,
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             if (hidden)
               const _ChartEmpty(text: 'Rp ••••••')
             else
-              _CashFlowChart(series: series),
+              _CashFlowChart(series: series, spending: spending),
             const SizedBox(height: 24),
             Text(AppLocalizations.of(context)!.assetComposition,
                 style: Theme.of(context).textTheme.titleMedium),
@@ -204,7 +223,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
               const _ChartEmpty(text: 'Rp ••••••')
             else
               _CategoryBreakdown(
-                  categories: categories, total: summary.expense),
+                  categories: report.categories, total: report.summary.expense),
           ],
         ),
       ),
@@ -246,11 +265,29 @@ class _MonthPicker extends StatelessWidget {
 }
 
 class _SummaryCard extends ConsumerWidget {
-  const _SummaryCard({required this.summary});
+  const _SummaryCard(
+      {required this.summary, required this.spending, this.depositResult});
   final MonthlySummary summary;
+  final bool spending;
+  final double? depositResult;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (spending) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: _stat(
+            context,
+            ref,
+            AppLocalizations.of(context)!.reportSpendingMode,
+            summary.expense,
+            AppTheme.expense,
+            Icons.shopping_bag_outlined,
+          ),
+        ),
+      );
+    }
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -293,6 +330,19 @@ class _SummaryCard extends ConsumerWidget {
                 ),
               ],
             ),
+            if (depositResult case final result?) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                        AppLocalizations.of(context)!.reportDepositResult,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                  Text(formatVisibleMoney(ref, result, signed: true)),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -322,15 +372,18 @@ class _SummaryCard extends ConsumerWidget {
 
 /// Bar chart pemasukan vs pengeluaran selama beberapa bulan.
 class _CashFlowChart extends StatelessWidget {
-  const _CashFlowChart({required this.series});
+  const _CashFlowChart({required this.series, required this.spending});
   final List<MonthlySummary> series;
+  final bool spending;
 
   @override
   Widget build(BuildContext context) {
     final maxVal = series.fold<double>(
         0, (m, s) => [m, s.income, s.expense].reduce((a, b) => a > b ? a : b));
     if (maxVal == 0) {
-      return _ChartEmpty(text: AppLocalizations.of(context)!.emptyCashFlow);
+      final l10n = AppLocalizations.of(context)!;
+      return _ChartEmpty(
+          text: spending ? l10n.noTransactionPeriod : l10n.emptyCashFlow);
     }
 
     return Card(
@@ -380,13 +433,14 @@ class _CashFlowChart extends StatelessWidget {
               barGroups: [
                 for (var i = 0; i < series.length; i++)
                   BarChartGroupData(x: i, barRods: [
-                    BarChartRodData(
-                      toY: series[i].income,
-                      color: AppTheme.income,
-                      width: 7,
-                      borderRadius:
-                          const BorderRadius.vertical(top: Radius.circular(2)),
-                    ),
+                    if (!spending)
+                      BarChartRodData(
+                        toY: series[i].income,
+                        color: AppTheme.income,
+                        width: 7,
+                        borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(2)),
+                      ),
                     BarChartRodData(
                       toY: series[i].expense,
                       color: AppTheme.expense,

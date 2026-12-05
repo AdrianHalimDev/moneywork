@@ -85,8 +85,11 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
   bool _downloading = false;
   double _progress = 0;
   String? _error;
+  String? _apkPath;
 
   Future<void> _startUpdate() async {
+    if (_downloading) return;
+    final l10n = AppLocalizations.of(context)!;
     setState(() {
       _downloading = true;
       _progress = 0;
@@ -94,27 +97,27 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
     });
     final service = ref.read(updateServiceProvider);
     try {
-      final path = await service.downloadApk(
-        widget.release.apkUrl,
-        onProgress: (f) {
-          if (mounted) setState(() => _progress = f);
-        },
-      );
+      final path = _apkPath ??
+          await service.downloadApk(
+            widget.release,
+            onProgress: (f) {
+              if (mounted) setState(() => _progress = f);
+            },
+          );
+      if (!mounted) return;
+      _apkPath = path;
       final err = await service.installApk(path);
       if (err != null && mounted) {
-        setState(() {
-          _downloading = false;
-          _error = err;
-        });
+        _apkPath = null;
+        _error = err;
       }
-      // Bila installer terbuka, biarkan dialog tetap ada — pengguna kembali
-      // ke aplikasi lama bila membatalkan pemasangan.
-    } catch (e) {
+    } on InvalidApkException {
+      _error = l10n.updateInvalidApk;
+    } catch (_) {
+      _error = l10n.updateDownloadFailed;
+    } finally {
       if (mounted) {
-        setState(() {
-          _downloading = false;
-          _error = 'Gagal mengunduh pembaruan. Periksa koneksi lalu coba lagi.';
-        });
+        setState(() => _downloading = false);
       }
     }
   }
@@ -176,7 +179,11 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
                   ),
                 FilledButton(
                   onPressed: _startUpdate,
-                  child: Text(_error == null ? AppLocalizations.of(context)!.updateBtn : AppLocalizations.of(context)!.retryBtn),
+                  child: Text(_error != null
+                      ? AppLocalizations.of(context)!.retryBtn
+                      : _apkPath != null
+                          ? AppLocalizations.of(context)!.installUpdateAgain
+                          : AppLocalizations.of(context)!.updateBtn),
                 ),
               ],
       ),

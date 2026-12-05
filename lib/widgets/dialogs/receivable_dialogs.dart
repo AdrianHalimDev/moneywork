@@ -63,7 +63,10 @@ class _CollectFromPersonSheetState
       );
     }
 
-    _accountId ??= state.orderedAccounts.first.id;
+    final accounts = state.orderedAccounts;
+    _accountId ??= accounts.first.id;
+    final accountId =
+        accounts.any((a) => a.id == _accountId) ? _accountId : null;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -114,14 +117,16 @@ class _CollectFromPersonSheetState
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              initialValue: _accountId,
+              key: ValueKey(accountId),
+              initialValue: accountId,
               decoration: InputDecoration(labelText: l10n.receiveIntoLabel),
               items: [
-                for (final a in state.orderedAccounts)
+                for (final a in accounts)
                   DropdownMenuItem(
                       value: a.id,
                       child: Text('${a.name} · ${Fmt.rupiah(a.balance)}')),
               ],
+              validator: (id) => id == null ? l10n.validationRequired : null,
               onChanged: (v) => setState(() => _accountId = v),
             ),
             const SizedBox(height: 20),
@@ -236,6 +241,9 @@ class _ReceivableDialogSheetState
     if (accounts.isNotEmpty) {
       _fundingAccountId ??= accounts.first.id;
     }
+    final fundingAccountId = accounts.any((a) => a.id == _fundingAccountId)
+        ? _fundingAccountId
+        : null;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -352,7 +360,8 @@ class _ReceivableDialogSheetState
               ),
               if (_fundFromAccount)
                 DropdownButtonFormField<String>(
-                  initialValue: _fundingAccountId,
+                  key: ValueKey(fundingAccountId),
+                  initialValue: fundingAccountId,
                   decoration: InputDecoration(labelText: l10n.fromAccountLabel),
                   items: [
                     for (final a in accounts)
@@ -360,6 +369,8 @@ class _ReceivableDialogSheetState
                           value: a.id,
                           child: Text('${a.name} · ${Fmt.rupiah(a.balance)}')),
                   ],
+                  validator: (id) =>
+                      id == null ? l10n.validationRequired : null,
                   onChanged: (v) => setState(() => _fundingAccountId = v),
                 ),
             ],

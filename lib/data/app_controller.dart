@@ -13,10 +13,13 @@ import '../firebase/auth.dart';
 import '../firebase/firebase_config.dart';
 import '../firebase/firestore_storage.dart';
 import '../firebase/key_session.dart';
+import '../firebase/offline_snapshot.dart';
+import '../firebase/record_codec.dart';
 import '../models/account.dart';
 import '../models/credit_card.dart';
 import '../models/debt.dart';
 import '../models/investment.dart';
+import '../models/investment_movement.dart';
 import '../models/receivable.dart';
 import '../models/recurring_transaction.dart';
 import '../models/transaction.dart';
@@ -67,13 +70,32 @@ enum SyncPhase { loading, synced, pending, error }
 
 class SyncStatus {
   const SyncStatus(this.phase,
-      {this.message, this.savedOnDevice = false, this.conflict = false});
+      {this.message,
+      this.savedOnDevice = false,
+      this.conflict = false,
+      this.conflictRecords = const [],
+      this.lastServerSyncAt,
+      this.hasRecovery = false});
 
   final SyncPhase phase;
   final String? message;
   final bool savedOnDevice;
   final bool conflict;
+  final List<SyncRecordDifference> conflictRecords;
+  final DateTime? lastServerSyncAt;
+  final bool hasRecovery;
 }
+
+typedef RecoveryEntry = ({
+  SyncRecordDifference change,
+  Transaction? transaction,
+  String? accountName,
+  bool canRestore,
+});
+typedef RecoveryPreview = ({
+  DateTime? capturedAt,
+  List<RecoveryEntry> entries,
+});
 
 final syncStatusProvider = StateProvider<SyncStatus>(
   (_) => const SyncStatus(SyncPhase.loading),
@@ -104,26 +126,53 @@ final localeProvider = Provider<Locale?>((ref) {
 /// (3) update state UI. Saldo akun dijaga konsisten dengan transaksi.
 class AppController extends AsyncNotifier<AppState> {
   bool _disposed = false;
+  int _session = 0;
   Timer? _retryTimer;
   StreamSubscription<DisplayOrderUpdate>? _orderSubscription;
   final _remoteOrders = <DisplayOrderKind, DisplayOrderUpdate>{};
   int _staging = 0;
   bool _stagingCardChange = false;
   bool _refreshing = false;
+  bool _checkingServer = false;
+  int? _depositProcessingSession;
 
   void _setSyncStatus(SyncStatus next) {
-    if (!_disposed) ref.read(syncStatusProvider.notifier).state = next;
+    if (_disposed) return;
+    final storage = _storage;
+    ref.read(syncStatusProvider.notifier).state = storage is FirestoreStorage
+        ? SyncStatus(
+            next.phase,
+            message: next.message,
+            savedOnDevice: next.savedOnDevice,
+            conflict: next.conflict,
+            conflictRecords: next.conflictRecords,
+            lastServerSyncAt: storage.lastServerSyncAt,
+            hasRecovery: storage.hasRecovery,
+          )
+        : next;
   }
+
+  bool _inSession(int id) => !_disposed && _session == id;
 
   // Watch agar build ulang otomatis saat backend berganti (login/logout).
   StorageBackend get _storage => ref.read(storageProvider);
 
   @override
   Future<AppState> build() async {
+    final session = ++_session;
     _disposed = false;
+    _retryTimer?.cancel();
     _orderSubscription?.cancel();
     _remoteOrders.clear();
+    _pendingSave = null;
+    _saving = false;
+    _saveTask = null;
+    _refreshing = false;
+    _checkingServer = false;
+    _staging = 0;
+    _stagingCardChange = false;
     ref.onDispose(() {
+      if (_session != session) return;
       _disposed = true;
       _retryTimer?.cancel();
       _orderSubscription?.cancel();
@@ -132,15 +181,19 @@ class AppController extends AsyncNotifier<AppState> {
     // A reload may already have listeners on syncStatusProvider. Defer this
     // cross-provider update until Riverpod has finished building this provider.
     await Future<void>.value();
-    if (_disposed) return const AppState();
+    if (!_inSession(session)) return const AppState();
     _setSyncStatus(const SyncStatus(SyncPhase.loading));
     AppState loaded;
     try {
       loaded = await storage.load();
     } catch (error) {
-      _setSyncStatus(SyncStatus(SyncPhase.error, message: error.toString()));
+      if (_inSession(session)) {
+        _setSyncStatus(SyncStatus(SyncPhase.error, message: error.toString()));
+        if (error is OfflineDataUnavailableException) _scheduleSyncRetry();
+      }
       rethrow;
     }
+    if (!_inSession(session)) return loaded;
     _setSyncStatus(storage is FirestoreStorage && storage.lastReadFromCache
         ? const SyncStatus(SyncPhase.pending,
             message: 'cache', savedOnDevice: true)
@@ -154,14 +207,14 @@ class AppController extends AsyncNotifier<AppState> {
     if (storage is DisplayOrderSync) {
       _orderSubscription =
           (storage as DisplayOrderSync).watchDisplayOrders().listen((update) {
-        if (_disposed || !identical(_storage, storage)) return;
+        if (!_inSession(session)) return;
         final queued = _remoteOrders[update.kind];
         if (queued == null || update.revision > queued.revision) {
           _remoteOrders[update.kind] = update;
         }
         _applyRemoteOrder();
       }, onError: (Object error) {
-        if (!_disposed && !_saving && _pendingSave == null) {
+        if (_inSession(session) && !_saving && _pendingSave == null) {
           _setSyncStatus(
               SyncStatus(SyncPhase.error, message: error.toString()));
         }
@@ -171,20 +224,25 @@ class AppController extends AsyncNotifier<AppState> {
       // Antrean offline terenkripsi dipulihkan dan dicoba lagi tanpa menunggu
       // tindakan pengguna. Firestore akan tetap menolak saat jaringan putus.
       Future<void>.delayed(Duration.zero, () {
-        if (!_disposed) _enqueueSave(sorted);
+        if (_inSession(session)) _enqueueSave(sorted);
       });
+    } else if (storage is FirestoreStorage && storage.lastReadFromCache) {
+      _scheduleSyncRetry();
     }
     return sorted;
   }
 
-  Future<void> _commit(AppState next, {bool cardChange = false}) async {
+  Future<void> _commit(AppState next,
+      {bool cardChange = false, bool linkedChange = false}) async {
+    final session = _session;
+    final atomic = cardChange || linkedChange;
     if (_refreshing) {
       throw StateError('Data sedang dimuat ulang. Coba lagi setelah selesai.');
     }
-    if (_stagingCardChange || (cardChange && _staging > 0)) {
+    if (_stagingCardChange || (atomic && _staging > 0)) {
       throw StateError('Penyimpanan masih berlangsung. Coba lagi.');
     }
-    _stagingCardChange = cardChange;
+    _stagingCardChange = atomic;
     _staging++;
     try {
       // Pastikan daftar transaksi selalu terurut dari tanggal paling baru.
@@ -196,7 +254,11 @@ class AppController extends AsyncNotifier<AppState> {
       // Bila browser/OS menolak penyimpanan, jangan mengaku perubahan berhasil.
       final storage = _storage;
       if (storage is FirestoreStorage) {
+        if (linkedChange) storage.validateAtomicSave(finalState);
         await storage.stageLocalState(finalState);
+      }
+      if (!_inSession(session)) {
+        throw StateError('Sesi akun berubah saat menyimpan.');
       }
 
       // Update state secara optimistic agar UI langsung responsif, lalu
@@ -208,9 +270,11 @@ class AppController extends AsyncNotifier<AppState> {
       state = AsyncData(finalState);
       _enqueueSave(finalState);
     } finally {
-      _staging--;
-      if (cardChange) _stagingCardChange = false;
-      _applyRemoteOrder();
+      if (_inSession(session)) {
+        _staging--;
+        if (atomic) _stagingCardChange = false;
+        _applyRemoteOrder();
+      }
     }
   }
 
@@ -245,8 +309,9 @@ class AppController extends AsyncNotifier<AppState> {
     }
     if (identical(next, current)) return;
     state = AsyncData(next);
+    final session = _session;
     unawaited(orderSync.cacheSyncedState(next).catchError((Object error) {
-      if (!_disposed && !_saving && _pendingSave == null) {
+      if (_inSession(session) && !_saving && _pendingSave == null) {
         _setSyncStatus(SyncStatus(SyncPhase.error, message: error.toString()));
       }
     }));
@@ -258,7 +323,28 @@ class AppController extends AsyncNotifier<AppState> {
   bool _saving = false;
   Future<void>? _saveTask;
 
+  bool get canReloadSafely =>
+      !_disposed &&
+      !_saving &&
+      !_refreshing &&
+      _staging == 0 &&
+      _pendingSave == null &&
+      state.hasValue;
+
+  static bool _isConnectionError(Object error) =>
+      error is FirebaseException &&
+      (error.code == 'unavailable' || error.code == 'deadline-exceeded');
+
+  void _scheduleSyncRetry() {
+    final session = _session;
+    _retryTimer?.cancel();
+    _retryTimer = Timer(const Duration(seconds: 30), () {
+      if (_inSession(session)) unawaited(refreshAfterResume());
+    });
+  }
+
   void _enqueueSave(AppState next) {
+    final session = _session;
     _retryTimer?.cancel();
     _pendingSave = next;
     final localStaged = _storage is FirestoreStorage &&
@@ -268,16 +354,18 @@ class AppController extends AsyncNotifier<AppState> {
     _saving = true;
     final storage = _storage;
     _saveTask = Future(() async {
-      while (_pendingSave != null) {
+      while (_inSession(session) && _pendingSave != null) {
         final toSave = _pendingSave!;
         _pendingSave = null;
         try {
           await storage.save(toSave);
+          if (!_inSession(session)) return;
           if (_pendingSave == null) {
             _setSyncStatus(
                 const SyncStatus(SyncPhase.synced, savedOnDevice: true));
           }
         } catch (error) {
+          if (!_inSession(session)) return;
           // Simpan target terbaru untuk retry. Jangan tampilkan 'tersimpan'
           // ketika server menolak transaksi atau perangkat offline.
           _pendingSave ??= toSave;
@@ -285,19 +373,17 @@ class AppController extends AsyncNotifier<AppState> {
               message: error.toString(),
               savedOnDevice:
                   storage is FirestoreStorage && storage.hasPendingLocalChanges,
-              conflict: error is SyncConflictException));
-          if (error is FirebaseException &&
-              (error.code == 'unavailable' ||
-                  error.code == 'deadline-exceeded')) {
-            _retryTimer = Timer(const Duration(seconds: 30), () {
-              if (!_disposed && _pendingSave != null) retrySync();
-            });
-          }
+              conflict: error is SyncConflictException,
+              conflictRecords:
+                  error is SyncConflictException ? error.records : const []));
+          if (_isConnectionError(error)) _scheduleSyncRetry();
           break;
         }
       }
-      _saving = false;
-      _applyRemoteOrder();
+      if (_inSession(session)) {
+        _saving = false;
+        _applyRemoteOrder();
+      }
     });
   }
 
@@ -315,44 +401,217 @@ class AppController extends AsyncNotifier<AppState> {
 
   /// Baca ulang setelah konflik. Perubahan lokal yang belum tersimpan harus
   /// diselesaikan lebih dulu agar tidak hilang diam-diam.
-  Future<void> reloadFromStorage() async {
-    if (_saving || _pendingSave != null || _staging > 0 || _refreshing) {
+  Future<void> reloadFromStorage() => _reload();
+
+  Future<void> _reload({bool checkpointPending = false}) async {
+    if (_saving ||
+        (!checkpointPending && _pendingSave != null) ||
+        _staging > 0 ||
+        _refreshing) {
       throw StateError(
           'Ada perubahan yang belum tersimpan. Coba sinkronkan dulu.');
     }
+    final session = _session;
+    final previous = ref.read(syncStatusProvider);
+    _retryTimer?.cancel();
     _setSyncStatus(const SyncStatus(SyncPhase.loading));
     _refreshing = true;
     try {
       final storage = _storage;
       final loaded = storage is FirestoreStorage
-          ? await storage.loadFromServer()
+          ? await storage.loadFromServer(checkpointPending: checkpointPending)
           : await storage.load();
-      final sorted = List<Transaction>.from(loaded.transactions)
-        ..sort((a, b) => b.date.compareTo(a.date));
-      state = AsyncData(loaded.copyWith(transactions: sorted));
-      _setSyncStatus(const SyncStatus(SyncPhase.synced, savedOnDevice: true));
+      if (!_inSession(session)) return;
+      _pendingSave = null;
+      _showSyncedState(loaded);
     } catch (error) {
-      _setSyncStatus(SyncStatus(SyncPhase.error, message: error.toString()));
+      if (_inSession(session)) {
+        _setSyncStatus(SyncStatus(SyncPhase.error,
+            message: error.toString(),
+            savedOnDevice: previous.savedOnDevice,
+            conflict: previous.conflict,
+            conflictRecords: previous.conflictRecords));
+        if (!previous.conflict && _isConnectionError(error)) {
+          _scheduleSyncRetry();
+        }
+      }
       rethrow;
     } finally {
-      _refreshing = false;
-      _applyRemoteOrder();
+      if (_inSession(session)) {
+        _refreshing = false;
+        _applyRemoteOrder();
+      }
     }
   }
 
-  /// Dipanggil hanya setelah pengguna memilih versi cloud saat konflik.
-  Future<void> discardPendingAndReload() async {
-    if (_saving) {
-      throw StateError('Penyimpanan masih berjalan. Tunggu sebentar.');
+  void _showSyncedState(AppState loaded) {
+    final sorted = List<Transaction>.from(loaded.transactions)
+      ..sort((a, b) => b.date.compareTo(a.date));
+    state = AsyncData(loaded.copyWith(transactions: sorted));
+    _setSyncStatus(const SyncStatus(SyncPhase.synced, savedOnDevice: true));
+  }
+
+  /// Refresh a clean device on resume. A slow network request can run while
+  /// the user records data; only apply its result if the original state is current.
+  Future<void> refreshAfterResume() async {
+    final storage = _storage;
+    if (storage is! FirestoreStorage ||
+        _disposed ||
+        _saving ||
+        _staging > 0 ||
+        _refreshing ||
+        _checkingServer) {
+      return;
     }
-    final previous = _pendingSave;
-    _pendingSave = null;
+    final status = ref.read(syncStatusProvider);
+    if (status.conflict || status.phase == SyncPhase.loading) return;
+    if (_pendingSave case final pending?) {
+      _enqueueSave(pending);
+      return;
+    }
+    final session = _session;
+    final current = state;
+    _checkingServer = true;
     try {
-      await reloadFromStorage();
-    } catch (_) {
-      _pendingSave = previous;
-      rethrow;
+      final snapshot = await storage.readServerSnapshot();
+      if (!_inSession(session) ||
+          !identical(state, current) ||
+          _saving ||
+          _pendingSave != null ||
+          _staging > 0 ||
+          _refreshing ||
+          storage.hasPendingLocalChanges) {
+        return;
+      }
+      _refreshing = true;
+      try {
+        final loaded = await storage.acceptServerSnapshot(snapshot);
+        if (_inSession(session)) _showSyncedState(loaded);
+      } finally {
+        if (_inSession(session)) {
+          _refreshing = false;
+          _applyRemoteOrder();
+        }
+      }
+    } catch (error) {
+      if (!_inSession(session) ||
+          !identical(state, current) ||
+          _pendingSave != null ||
+          _saving) {
+        return;
+      }
+      if (_isConnectionError(error)) {
+        if (state.hasValue) {
+          _setSyncStatus(const SyncStatus(SyncPhase.pending,
+              message: 'cache', savedOnDevice: true));
+        }
+        _scheduleSyncRetry();
+      } else {
+        _setSyncStatus(SyncStatus(SyncPhase.error,
+            message: error.toString(), savedOnDevice: state.hasValue));
+      }
+    } finally {
+      if (_inSession(session)) _checkingServer = false;
     }
+  }
+
+  /// Switch only after the encrypted checkpoint containing the pending data
+  /// has been verified. A failed cloud read leaves the local queue untouched.
+  Future<void> discardPendingAndReload() => _reload(checkpointPending: true);
+
+  Future<RecoveryPreview?> readRecoveryPreview() async {
+    final storage = _storage;
+    if (storage is! FirestoreStorage) return null;
+    final session = _session;
+    final checkpoint = await storage.loadRecovery();
+    if (checkpoint == null || !_inSession(session)) return null;
+    final local = RecordCodec.encode(checkpoint.state);
+    final current = _current;
+    final cloud = RecordCodec.encode(current);
+    final transactions = {
+      for (final tx in checkpoint.state.transactions)
+        'transactions/${tx.id}': tx,
+    };
+    final names = {
+      for (final account in checkpoint.state.accounts) account.id: account.name,
+    };
+    final entries = <RecoveryEntry>[];
+    for (final key in RecordCodec.changedKeys(checkpoint.baseline, local)) {
+      final tx = transactions[key];
+      entries.add((
+        change:
+            SyncRecordDifference(key, local: local[key], server: cloud[key]),
+        transaction: tx,
+        accountName: tx == null ? null : names[tx.accountId],
+        canRestore: tx != null && _canRestoreTransaction(checkpoint, tx),
+      ));
+    }
+    return (capturedAt: checkpoint.capturedAt, entries: entries);
+  }
+
+  Future<String?> restoreRecoveryTransaction(String id) async {
+    final storage = _storage;
+    if (storage is! FirestoreStorage) {
+      return 'Salinan pemulihan belum tersedia.';
+    }
+    final session = _session;
+    final checkpoint = await storage.loadRecovery();
+    final tx =
+        checkpoint?.state.transactions.where((tx) => tx.id == id).firstOrNull;
+    if (!_inSession(session) ||
+        checkpoint == null ||
+        tx == null ||
+        !_canRestoreTransaction(checkpoint, tx)) {
+      return 'Periksa catatan di versi cloud sebelum mencatat ulang.';
+    }
+    return addTransaction(
+      type: tx.type,
+      amount: tx.amount,
+      accountId: tx.accountId,
+      toAccountId: tx.toAccountId,
+      category: tx.category,
+      note: tx.note,
+      date: tx.date,
+      recoveryId: tx.id,
+    );
+  }
+
+  bool _canRestoreTransaction(OfflineSnapshot checkpoint, Transaction tx) {
+    // Recorded balances and linked mutations belong to their original domain
+    // flows. Only a fresh, unambiguous cash entry can be reapplied directly.
+    if (checkpoint.baseline.containsKey('transactions/${tx.id}') ||
+        tx.linkedDebtId != null ||
+        tx.isCardPayment ||
+        tx.linkedReceivableId != null ||
+        tx.linkedTransferId != null ||
+        tx.linkedWishId != null ||
+        tx.recurringId != null ||
+        tx.statementImportKey != null ||
+        tx.statementMatchKeys.isNotEmpty ||
+        tx.investmentMovement != null ||
+        !tx.balanceApplied ||
+        !tx.amount.isFinite ||
+        tx.amount <= 0 ||
+        checkpoint.state.transactions
+            .any((item) => item.linkedTransferId == tx.id)) {
+      return false;
+    }
+    final accounts = _current.activeAccounts;
+    final source = accounts.where((a) => a.id == tx.accountId).firstOrNull;
+    if (source == null ||
+        (tx.type != TxType.income && source.balance < tx.amount) ||
+        (tx.type == TxType.transfer &&
+            (tx.toAccountId == tx.accountId ||
+                !accounts.any((a) => a.id == tx.toAccountId)))) {
+      return false;
+    }
+    return !_current.transactions.any((other) =>
+        other.id == tx.id ||
+        (other.accountId == tx.accountId &&
+            other.toAccountId == tx.toAccountId &&
+            other.type == tx.type &&
+            (other.amount - tx.amount).abs() < 0.005 &&
+            DateUtils.isSameDay(other.date, tx.date)));
   }
 
   /// Ubah preferensi tema ('system' | 'light' | 'dark'), tersimpan & sinkron.
@@ -362,7 +621,8 @@ class AppController extends AsyncNotifier<AppState> {
 
   Future<void> setInvestmentOrder(List<String> ids) async {
     final current = _current;
-    final existing = current.investments.map((asset) => asset.id).toSet();
+    final existing =
+        current.orderedInvestments.map((asset) => asset.id).toSet();
     if (ids.length != existing.length ||
         ids.toSet().length != ids.length ||
         !existing.containsAll(ids)) {
@@ -376,17 +636,23 @@ class AppController extends AsyncNotifier<AppState> {
 
   Future<void> setAccountOrder(List<String> ids) async {
     final current = _current;
-    final existing = current.accounts.map((account) => account.id).toSet();
+    final existing =
+        current.activeAccounts.map((account) => account.id).toSet();
     if (ids.length != existing.length ||
         ids.toSet().length != ids.length ||
         !existing.containsAll(ids)) {
       throw StateError(
           'Daftar rekening berubah. Buka kembali pengaturan urutan.');
     }
-    if (const ListEquality<String>().equals(current.accountOrder, ids)) {
+    var nextActive = 0;
+    final order = [
+      for (final account in current.orderedAllAccounts)
+        account.archived ? account.id : ids[nextActive++],
+    ];
+    if (const ListEquality<String>().equals(current.accountOrder, order)) {
       return;
     }
-    await _commit(current.copyWith(accountOrder: List.unmodifiable(ids)));
+    await _commit(current.copyWith(accountOrder: List.unmodifiable(order)));
   }
 
   /// Ubah preferensi bahasa ('system' | 'id' | 'en' | 'zh'), tersimpan & sinkron.
@@ -440,43 +706,57 @@ class AppController extends AsyncNotifier<AppState> {
   }
 
   Future<void> updateAccount(Account account) async {
-    final accounts =
-        _current.accounts.map((a) => a.id == account.id ? account : a).toList();
-    await _commit(_current.copyWith(accounts: accounts));
+    final current = _current;
+    final existing = current.accounts.firstWhere((a) => a.id == account.id);
+    if (existing.archived) {
+      throw StateError('Aktifkan kembali rekening sebelum mengubahnya.');
+    }
+    final accounts = current.accounts
+        .map((a) => a.id == account.id ? account.copyWith(archived: false) : a)
+        .toList();
+    await _commit(current.copyWith(accounts: accounts));
   }
 
-  /// Hapus akun beserta transaksi yang terkait dengannya.
-  Future<void> deleteAccount(String id) async {
-    final cardPaymentTotals = <String, double>{};
-    final managedIds = _current.debts
-        .where((debt) => debt.cardSettings != null)
-        .map((debt) => debt.id)
-        .toSet();
-    for (final tx in _current.transactions) {
-      final cardId = tx.linkedDebtId;
-      if (cardId != null && managedIds.contains(cardId) && tx.accountId == id) {
-        cardPaymentTotals.update(cardId, (total) => total + tx.amount,
-            ifAbsent: () => tx.amount);
-      }
+  /// Arsipkan rekening kosong dan jeda template terkait dalam satu perubahan.
+  Future<void> setAccountArchived(String id, bool archived) async {
+    final current = _current;
+    final account = current.accounts.firstWhere((a) => a.id == id);
+    if (account.archived == archived) return;
+    if (archived && !account.hasZeroBalance) {
+      throw StateError('Saldo rekening harus Rp0 sebelum diarsipkan.');
     }
-    final accounts = _current.accounts.where((a) => a.id != id).toList();
-    final transactions = _current.transactions
-        .where((t) => t.accountId != id && t.toAccountId != id)
-        .toList();
+    final pauseIds = archived
+        ? current.activeRecurringForAccount(id).map((r) => r.id).toSet()
+        : <String>{};
+    final next = current.copyWith(
+      accounts: [
+        for (final a in current.accounts)
+          a.id == id
+              ? a.copyWith(archived: archived, balance: archived ? 0 : null)
+              : a,
+      ],
+      recurring: [
+        for (final r in current.recurring)
+          pauseIds.contains(r.id) ? r.copyWith(enabled: false) : r,
+      ],
+    );
+    final storage = _storage;
+    if (storage is FirestoreStorage) storage.validateAtomicSave(next);
+    await _commit(next, cardChange: true);
+  }
+
+  /// Hapus permanen hanya rekening kosong yang belum dipakai.
+  Future<void> deleteAccount(String id) async {
+    final current = _current;
+    final account = current.accounts.firstWhere((a) => a.id == id);
+    if (!current.canDeleteAccount(account)) {
+      throw StateError('Rekening masih memiliki saldo atau data terkait.');
+    }
     await _commit(
-        _current.copyWith(
-          accounts: accounts,
-          transactions: transactions,
-          debts: [
-            for (final debt in _current.debts)
-              if (cardPaymentTotals.containsKey(debt.id))
-                debt.copyWith(
-                    remaining: debt.remaining + cardPaymentTotals[debt.id]!)
-              else
-                debt,
-          ],
-        ),
-        cardChange: cardPaymentTotals.isNotEmpty);
+      current.copyWith(
+          accounts: current.accounts.where((a) => a.id != id).toList()),
+      cardChange: true,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -523,12 +803,26 @@ class AppController extends AsyncNotifier<AppState> {
     String note = '',
     double adminFee = 0,
     DateTime? date,
+    String? recoveryId,
   }) async {
+    if (recoveryId != null &&
+        _current.transactions.any((tx) => tx.id == recoveryId)) {
+      return 'Transaksi ini sudah ada.';
+    }
     final fee = type == TxType.transfer && adminFee > 0 ? adminFee : 0.0;
+    final source =
+        _current.activeAccounts.firstWhereOrNull((a) => a.id == accountId);
+    if (source == null) {
+      return 'Rekening sumber tidak aktif atau tidak ditemukan.';
+    }
+    if (type == TxType.transfer &&
+        (toAccountId == accountId ||
+            !_current.activeAccounts.any((a) => a.id == toAccountId))) {
+      return 'Pilih rekening tujuan yang aktif dan berbeda dari rekening sumber.';
+    }
 
     // Validasi saldo untuk pengeluaran & transfer (transfer termasuk admin).
     if (type != TxType.income) {
-      final source = _current.accounts.firstWhere((a) => a.id == accountId);
       if (amount + fee > source.balance) {
         return 'Saldo ${source.name} tidak cukup. '
             'Tersedia ${Fmt.rupiah(source.balance)}.';
@@ -537,7 +831,7 @@ class AppController extends AsyncNotifier<AppState> {
 
     final when = date ?? DateTime.now();
     final tx = Transaction(
-      id: _uuid.v4(),
+      id: recoveryId ?? _uuid.v4(),
       type: type,
       amount: amount,
       accountId: accountId,
@@ -569,63 +863,84 @@ class AppController extends AsyncNotifier<AppState> {
     final allTxns = [...newTxns, ..._current.transactions]
       ..sort((a, b) => b.date.compareTo(a.date));
 
-    await _commit(_current.copyWith(
-      transactions: allTxns,
-      accounts: accounts,
-    ));
+    await _commit(
+      _current.copyWith(transactions: allTxns, accounts: accounts),
+      linkedChange: recoveryId != null,
+    );
     return null;
   }
 
-  /// Tambahkan hasil review PDF dalam satu commit. Mutasi lama secara default
-  /// hanya menambah riwayat karena sudah tercermin pada saldo akun hari ini.
+  /// Simpan pilihan review PDF. Pencocokan hanya menandai riwayat yang ada.
   Future<StatementImportResult> importStatementTransactions(
       StatementImportApproval approval) async {
-    final matches = _current.accounts.where((a) => a.id == approval.accountId);
-    if (matches.isEmpty) {
-      return const StatementImportResult(error: 'Akun tujuan tidak ditemukan.');
-    }
-    if (approval.rows.isEmpty || approval.rows.length > 500) {
+    final current = _current;
+    final account = current.activeAccounts
+        .firstWhereOrNull((a) => a.id == approval.accountId);
+    if (account == null) {
       return const StatementImportResult(
-          error: 'Pilih 1 sampai 500 transaksi untuk diimpor.');
+          error: 'Pilih rekening tujuan yang aktif.');
     }
-    final account = matches.first;
+    final rowCount = approval.rows.length + approval.matches.length;
+    if (rowCount < 1 || rowCount > BankStatementImportService.maxTransactions) {
+      return const StatementImportResult(
+          error: 'Pilih 1 sampai 500 baris untuk diimpor atau dicocokkan.');
+    }
     final newTransactions = <Transaction>[];
+    final matchedTransactions = <String, Transaction>{};
+    final existing = {for (final tx in current.transactions) tx.id: tx};
     final seenImports = <String>{
-      for (final tx in _current.transactions)
-        if (tx.accountId == account.id && tx.statementImportKey != null)
-          tx.statementImportKey!,
+      for (final tx in current.transactions)
+        if (tx.statementKeyFor(account.id) case final key?) key,
     };
-    final seenTransactionIds = _current.transactions.map((tx) => tx.id).toSet();
     var netCents = 0;
     var skipped = 0;
-    for (final row in approval.rows) {
+    final selections = <({StatementTransactionDraft row, Transaction? match})>[
+      for (final match in approval.matches)
+        (row: match.draft, match: match.transaction),
+      for (final row in approval.rows) (row: row, match: null),
+    ];
+    for (final (:row, :match) in selections) {
+      final key = row.importKey;
       if (row.type == TxType.transfer ||
-          !row.amount.isFinite ||
           row.amount <= 0 ||
           row.note.trim().isEmpty ||
-          (row.importKey != null &&
-              !RegExp(r'^[a-f0-9]{64}$').hasMatch(row.importKey!))) {
+          (key != null && !RegExp(r'^[a-f0-9]{64}$').hasMatch(key))) {
         return const StatementImportResult(
             error: 'Ada mutasi yang tidak valid. Tinjau PDF kembali.');
       }
-      final cents = row.amount * 100;
-      if (!cents.isFinite ||
-          cents > 9007199254740991 ||
-          (cents - cents.round()).abs() > 0.00001) {
+      final validAmount = BankStatementImportService.parseMoney(row.amount);
+      if (validAmount == null || validAmount == 0) {
         return const StatementImportResult(
             error:
                 'Nominal mutasi tidak valid. Gunakan paling banyak dua angka desimal.');
       }
-      final transactionId = row.importKey == null
-          ? _uuid.v4()
-          : 'statement_${account.id}_${row.importKey}';
-      if (row.importKey != null &&
-          (!seenImports.add(row.importKey!) ||
-              !seenTransactionIds.add(transactionId))) {
+      final transactionId =
+          key == null ? _uuid.v4() : 'statement_${account.id}_$key';
+      if (key != null &&
+          (!seenImports.add(key) || existing.containsKey(transactionId))) {
         skipped++;
         continue;
       }
-      netCents += row.type == TxType.income ? cents.round() : -cents.round();
+      if (match != null) {
+        final live = existing[match.id];
+        if (key == null ||
+            live == null ||
+            matchedTransactions.containsKey(live.id) ||
+            !BankStatementImportService.canMatch(row, live, account.id) ||
+            !const DeepCollectionEquality()
+                .equals(live.toJson(), match.toJson())) {
+          return const StatementImportResult(
+              error:
+                  'Pencocokan sudah berubah atau dipilih dua kali. Buka kembali tinjauan mutasi.');
+        }
+        matchedTransactions[live.id] = live.copyWith(
+          statementMatchKeys:
+              Map.unmodifiable({...live.statementMatchKeys, account.id: key}),
+        );
+        continue;
+      }
+      final cents = (validAmount * 100).round();
+      netCents += row.type == TxType.income ? cents : -cents;
       if (netCents.abs() > 9007199254740991) {
         return const StatementImportResult(
             error:
@@ -634,7 +949,7 @@ class AppController extends AsyncNotifier<AppState> {
       newTransactions.add(Transaction(
         id: transactionId,
         type: row.type,
-        amount: row.amount,
+        amount: validAmount,
         accountId: account.id,
         category: row.category.trim().isEmpty
             ? 'Mutasi Rekening'
@@ -646,28 +961,38 @@ class AppController extends AsyncNotifier<AppState> {
       ));
     }
     final difference = netCents / 100;
-    if (approval.applyToBalance && account.balance + difference < 0) {
+    if (approval.applyToBalance &&
+        newTransactions.isNotEmpty &&
+        account.balance + difference < 0) {
       return const StatementImportResult(
           error:
               'Saldo akan menjadi negatif setelah impor. Periksa mutasi dan saldo awal.');
     }
-    if (newTransactions.isEmpty) {
+    if (newTransactions.isEmpty && matchedTransactions.isEmpty) {
       return StatementImportResult(skippedCount: skipped);
     }
-    var accounts = _current.accounts;
-    if (approval.applyToBalance) {
+    var accounts = current.accounts;
+    if (approval.applyToBalance && newTransactions.isNotEmpty) {
       accounts = accounts
           .map((a) => a.id == account.id
               ? a.copyWith(balance: a.balance + difference)
               : a)
           .toList();
     }
-    await _commit(_current.copyWith(
-      accounts: accounts,
-      transactions: [...newTransactions, ..._current.transactions],
-    ));
+    await _commit(
+        current.copyWith(
+          accounts: accounts,
+          transactions: [
+            ...newTransactions,
+            for (final tx in current.transactions)
+              matchedTransactions[tx.id] ?? tx,
+          ],
+        ),
+        cardChange: matchedTransactions.isNotEmpty);
     return StatementImportResult(
-        importedCount: newTransactions.length, skippedCount: skipped);
+        importedCount: newTransactions.length,
+        matchedCount: matchedTransactions.length,
+        skippedCount: skipped);
   }
 
   /// Perbarui transaksi.
@@ -683,6 +1008,20 @@ class AppController extends AsyncNotifier<AppState> {
     DateTime? date,
   }) async {
     final oldTx = _current.transactions.firstWhere((t) => t.id == id);
+    if (oldTx.investmentMovement != null) {
+      return 'Gunakan riwayat investasi untuk mengoreksi transaksi ini.';
+    }
+    if (_current.usesArchivedAccount(oldTx)) {
+      return 'Aktifkan kembali rekening terkait sebelum mengubah transaksi.';
+    }
+    if (!_current.activeAccounts.any((a) => a.id == accountId)) {
+      return 'Rekening sumber tidak aktif atau tidak ditemukan.';
+    }
+    if (type == TxType.transfer &&
+        (toAccountId == accountId ||
+            !_current.activeAccounts.any((a) => a.id == toAccountId))) {
+      return 'Pilih rekening tujuan yang aktif dan berbeda dari rekening sumber.';
+    }
     final linkedCard = _current.debts
         .where((debt) =>
             debt.id == oldTx.linkedDebtId && debt.cardSettings != null)
@@ -694,6 +1033,15 @@ class AppController extends AsyncNotifier<AppState> {
             amount > linkedCard.remaining + oldTx.amount ||
             (date != null && !_isPostedCardDate(date)))) {
       return 'Jumlah atau tanggal pembayaran kartu tidak valid.';
+    }
+    if (oldTx.linkedWishId != null &&
+        (type != TxType.expense || amount != oldTx.amount)) {
+      return 'Untuk mengoreksi nominal setoran, hapus setoran lalu catat ulang dari Wishlist.';
+    }
+    if (oldTx.recurringId != null &&
+        date != null &&
+        !RecurringTransaction.isSameMonth(oldTx.date, date)) {
+      return 'Pilih tanggal dalam bulan pencatatan transaksi rutin ini.';
     }
     final target = oldTx.cardInstallment;
     if (linkedCard != null && target != null) {
@@ -761,9 +1109,13 @@ class AppController extends AsyncNotifier<AppState> {
       date: when,
       linkedDebtId: oldTx.linkedDebtId,
       cardInstallment: oldTx.cardInstallment,
+      isCardPayment: oldTx.isCardPayment,
       linkedReceivableId: oldTx.linkedReceivableId,
+      linkedWishId: oldTx.linkedWishId,
+      recurringId: oldTx.recurringId,
       balanceApplied: oldTx.balanceApplied,
       statementImportKey: oldTx.statementImportKey,
+      statementMatchKeys: oldTx.statementMatchKeys,
     );
 
     final newTxns = <Transaction>[newTx];
@@ -816,12 +1168,54 @@ class AppController extends AsyncNotifier<AppState> {
     return null;
   }
 
+  /// An old savings row can reduce wishlist progress only after the user
+  /// explicitly identifies its destination.
+  List<WishlistItem> legacyWishlistMatches(Transaction tx) {
+    final note = tx.note.trim().toLowerCase();
+    if (tx.linkedWishId != null ||
+        tx.recurringId != null ||
+        tx.isCardPayment ||
+        tx.investmentMovement != null ||
+        tx.type != TxType.expense ||
+        !tx.balanceApplied ||
+        tx.category.trim().toLowerCase() != 'nabung' ||
+        tx.linkedDebtId != null ||
+        tx.linkedReceivableId != null ||
+        tx.linkedTransferId != null ||
+        note.isEmpty ||
+        !tx.amount.isFinite ||
+        tx.amount <= 0) {
+      return const [];
+    }
+    return _current.wishlist
+        .where((wish) =>
+            wish.name.trim().toLowerCase() == note &&
+            wish.savedAmount >= tx.amount &&
+            !tx.date.isBefore(wish.createdAt))
+        .toList();
+  }
+
   /// Hapus transaksi dan kembalikan dampaknya ke saldo akun.
   /// Jika transaksi adalah pembayaran utang / penerimaan piutang,
   /// sisa utang / piutang dipulihkan. Jika transaksi adalah transfer yang
   /// punya biaya admin, transaksi admin tertaut ikut terhapus (cascade).
-  Future<void> deleteTransaction(String id) async {
+  Future<void> deleteTransaction(String id, {String? legacyWishId}) async {
     final tx = _current.transactions.firstWhere((t) => t.id == id);
+    if (_current.usesArchivedAccount(tx)) {
+      throw StateError(
+          'Aktifkan kembali rekening terkait sebelum menghapus transaksi.');
+    }
+    if (tx.investmentMovement case final movement?) {
+      if (movement.kind == InvestmentMovementKind.depositInterest) {
+        throw StateError('Koreksi bunga dari rincian transaksi deposito.');
+      }
+      if (movement.kind == InvestmentMovementKind.depositPayout) {
+        throw StateError(
+            'Batalkan pencairan dari detail deposito terlebih dahulu.');
+      }
+      await _undoStockTrade(tx, movement);
+      return;
+    }
     final linkedToCard = _current.debts
         .any((debt) => debt.id == tx.linkedDebtId && debt.cardSettings != null);
 
@@ -861,14 +1255,29 @@ class AppController extends AsyncNotifier<AppState> {
       accounts = _applyTx(accounts, t, reverse: true);
     }
 
+    if (legacyWishId != null &&
+        !legacyWishlistMatches(tx).any((wish) => wish.id == legacyWishId)) {
+      throw StateError('Tautan setoran lama sudah berubah. Periksa lagi.');
+    }
+    final wishId = tx.linkedWishId ?? legacyWishId;
+    final wishlist = [
+      for (final wish in _current.wishlist)
+        if (wish.id == wishId)
+          _reverseWishContribution(wish, tx.amount)
+        else
+          wish,
+    ];
+
     await _commit(
         _current.copyWith(
           transactions: transactions,
           accounts: accounts,
           debts: debts,
           receivables: receivables,
+          wishlist: wishlist,
         ),
-        cardChange: linkedToCard);
+        cardChange: linkedToCard,
+        linkedChange: wishId != null || tx.recurringId != null);
   }
 
   // ---------------------------------------------------------------------------
@@ -902,6 +1311,35 @@ class AppController extends AsyncNotifier<AppState> {
   }
 
   Future<void> updateInvestment(Investment investment) async {
+    final previous = _current.investments
+        .firstWhereOrNull((item) => item.id == investment.id);
+    if (previous?.isRedeemed == true) {
+      throw StateError('Deposito ini sudah dicairkan.');
+    }
+    final previousDeposit = previous?.deposit;
+    if (previousDeposit != null &&
+        previousDeposit.events.isNotEmpty &&
+        (investment.deposit == null ||
+            investment.buyPrice != previous!.buyPrice ||
+            investment.deposit!.startDate != previousDeposit.startDate ||
+            investment.deposit!.maturityDate != previousDeposit.maturityDate ||
+            !const DeepCollectionEquality().equals(
+              investment.deposit!.events
+                  .map((event) => event.toJson())
+                  .toList(),
+              previousDeposit.events.map((event) => event.toJson()).toList(),
+            ))) {
+      throw StateError(
+          'Jadwal deposito sudah berjalan. Buka ulang detail untuk melanjutkan.');
+    }
+    if (previous != null &&
+        _hasInvestmentHistory(investment.id) &&
+        (previous.type != investment.type ||
+            previous.quantity != investment.quantity ||
+            previous.buyPrice != investment.buyPrice)) {
+      throw StateError(
+          'Gunakan transaksi saham untuk mengubah jumlah atau modal.');
+    }
     _validateDeposit(investment.type, investment.quantity, investment.buyPrice,
         investment.deposit);
     final investments = _current.investments
@@ -918,6 +1356,13 @@ class AppController extends AsyncNotifier<AppState> {
             !principal.isFinite ||
             principal <= 0)) {
       throw ArgumentError('Periksa pokok, bunga, pajak, dan tanggal deposito.');
+    }
+    if (terms != null &&
+        (terms.renewalMode == DepositRenewalMode.nonAro ||
+            terms.renewalMode == DepositRenewalMode.aro) &&
+        !_current.activeAccounts
+            .any((account) => account.id == terms.payoutAccountId)) {
+      throw ArgumentError('Pilih rekening aktif untuk menerima dana deposito.');
     }
   }
 
@@ -983,8 +1428,424 @@ class AppController extends AsyncNotifier<AppState> {
   }
 
   Future<void> deleteInvestment(String id) async {
+    final item = _current.investments.firstWhereOrNull((item) => item.id == id);
+    if (_hasInvestmentHistory(id) ||
+        (item?.deposit?.events.isNotEmpty ?? false)) {
+      throw StateError('Investasi memiliki riwayat transaksi yang tertaut.');
+    }
     final investments = _current.investments.where((i) => i.id != id).toList();
     await _commit(_current.copyWith(investments: investments));
+  }
+
+  bool _hasInvestmentHistory(String id) => _current.transactions
+      .any((tx) => tx.investmentMovement?.investmentId == id);
+
+  /// Record each due period once, using its scheduled date and a stable ID.
+  Future<int> processDueDeposits({DateTime? now}) async {
+    final session = _session;
+    if (_depositProcessingSession == session ||
+        !_inSession(session) ||
+        _refreshing ||
+        _staging > 0 ||
+        state is! AsyncData<AppState> ||
+        state.isLoading ||
+        ref.read(syncStatusProvider).phase == SyncPhase.loading ||
+        ref.read(syncStatusProvider).conflict) {
+      return 0;
+    }
+    final jakarta = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final today = DateUtils.dateOnly(now ?? jakarta);
+    _depositProcessingSession = session;
+    var processed = 0;
+    try {
+      final ids = _current.investments.map((item) => item.id).toList();
+      for (final id in ids) {
+        while (_inSession(session)) {
+          final current = _current;
+          final item =
+              current.investments.firstWhereOrNull((asset) => asset.id == id);
+          final terms = item?.deposit;
+          final due = terms?.nextEventDate;
+          if (item == null ||
+              !item.cost.isFinite ||
+              item.cost <= 0 ||
+              terms == null ||
+              !terms.isValid ||
+              due == null ||
+              due.isAfter(today) ||
+              _refreshing ||
+              ref.read(syncStatusProvider).conflict) {
+            break;
+          }
+          final updated = _recordDepositEvent(current, item, terms, due);
+          if (updated == null) break;
+          await _commit(updated, linkedChange: true);
+          processed++;
+        }
+      }
+      return processed;
+    } finally {
+      if (_depositProcessingSession == session) {
+        _depositProcessingSession = null;
+      }
+    }
+  }
+
+  AppState? _recordDepositEvent(
+      AppState current, Investment item, DepositTerms terms, DateTime due) {
+    final mode = terms.renewalMode!;
+    final paidOut = mode == DepositRenewalMode.nonAro;
+    final compounds = mode == DepositRenewalMode.aroPlus;
+    final accountId = terms.payoutAccountId;
+    if (!compounds &&
+        !current.activeAccounts.any((account) => account.id == accountId)) {
+      return null;
+    }
+    final interest = terms.interestDue(item.cost, due);
+    final receipt = paidOut ? item.cost + interest : interest;
+    if (!receipt.isFinite || interest < 0) return null;
+    final atMaturity = DateUtils.isSameDay(due, terms.maturityDate);
+    final id = _uuid.v5(Namespace.url.value,
+        'moneywork:deposit:${item.id}:${due.year}-${due.month}-${due.day}');
+    if (current.transactions.any((tx) => tx.id == id)) return null;
+
+    Transaction? tx;
+    Transaction? matched;
+    if (!compounds && receipt > 0) {
+      final candidates = current.transactions
+          .where((candidate) =>
+              matchesDepositPayout(candidate, accountId!, due, receipt) &&
+              _describesDepositReceipt(candidate, item.name))
+          .take(2)
+          .toList();
+      if (candidates.length > 1) return null;
+      matched = candidates.firstOrNull;
+      final movement = InvestmentMovement(
+        kind: paidOut
+            ? InvestmentMovementKind.depositPayout
+            : InvestmentMovementKind.depositInterest,
+        investmentId: item.id,
+        grossAmount: paidOut ? item.cost : 0,
+        realizedResult: interest,
+        isEstimated: matched == null,
+        matchedExisting: matched != null,
+      );
+      tx = matched?.copyWith(investmentMovement: movement) ??
+          Transaction(
+            id: id,
+            type: TxType.income,
+            accountId: accountId!,
+            amount: receipt,
+            category: paidOut ? 'Pencairan Deposito' : 'Bunga Deposito',
+            note: item.name,
+            date: due,
+            investmentMovement: movement,
+          );
+    }
+
+    final principal = compounds ? item.cost + interest : item.cost;
+    final DepositTerms nextTerms;
+    if (paidOut) {
+      nextTerms = terms.withPayout(DepositPayout(
+          transactionId: tx!.id,
+          date: due,
+          amount: receipt,
+          isEstimated: matched == null));
+    } else {
+      final event = DepositEvent(
+        date: due,
+        kind: atMaturity ? DepositEventKind.renewal : DepositEventKind.interest,
+        interest: interest,
+        principalBefore: item.cost,
+        principalAfter: principal,
+        transactionId: tx?.id,
+        isEstimated: matched == null,
+      );
+      nextTerms = terms.copyWith(
+        events: List.unmodifiable([...terms.events, event]),
+        startDate: atMaturity ? due : null,
+        maturityDate: atMaturity ? terms.followingMaturity() : null,
+        renewalDay: terms.anchorDay,
+      );
+    }
+    final next = item.copyWith(
+      buyPrice: principal,
+      currentPrice: principal + nextTerms.interestDue(principal, due),
+      deposit: nextTerms,
+      updatedAt: due,
+    );
+    return current.copyWith(
+      investments: [
+        for (final asset in current.investments)
+          asset.id == item.id ? next : asset
+      ],
+      accounts: tx != null && matched == null
+          ? _applyTx(current.accounts, tx)
+          : current.accounts,
+      transactions: tx == null
+          ? current.transactions
+          : [
+              tx,
+              ...current.transactions
+                  .where((existing) => existing.id != tx!.id),
+            ],
+    );
+  }
+
+  static bool _describesDepositReceipt(Transaction transaction, String name) {
+    final note = transaction.note.trim().toLowerCase();
+    return note == name.trim().toLowerCase() ||
+        '$note ${transaction.category.toLowerCase()}'.contains('deposit');
+  }
+
+  void _requireInvestmentReversalBalance(Transaction tx) {
+    final account = _current.activeAccounts
+        .firstWhereOrNull((item) => item.id == tx.accountId);
+    if (account == null) {
+      throw StateError('Aktifkan rekening terlebih dahulu.');
+    }
+    if (tx.balanceApplied &&
+        tx.type == TxType.income &&
+        (account.balance - tx.amount) < -0.000001) {
+      throw StateError(
+          'Saldo rekening tidak cukup untuk membatalkan transaksi.');
+    }
+  }
+
+  Future<void> _undoStockTrade(
+      Transaction tx, InvestmentMovement movement) async {
+    final current = _current;
+    final id = movement.investmentId;
+    final latest = current.transactions.firstWhereOrNull(
+        (item) => item.investmentMovement?.investmentId == id);
+    final position =
+        current.investments.firstWhereOrNull((item) => item.id == id);
+    if (latest?.id != tx.id ||
+        (position?.quantity ?? 0) != movement.remainingShares ||
+        (position != null && position.buyPrice != movement.remainingUnitCost)) {
+      throw StateError(
+          'Batalkan transaksi saham terbaru untuk posisi ini terlebih dahulu.');
+    }
+    _requireInvestmentReversalBalance(tx);
+    final previous = movement.previousPosition;
+    final restored = previous != null &&
+            position != null &&
+            position.updatedAt.isAfter(tx.date)
+        ? position.copyWith(
+            quantity: previous.quantity, buyPrice: previous.buyPrice)
+        : previous;
+    final investments = [
+      for (final item in current.investments)
+        if (item.id != id) item else if (restored != null) restored,
+      if (position == null && restored != null) restored,
+    ];
+    await _commit(
+        current.copyWith(
+          investments: investments,
+          accounts: _applyTx(current.accounts, tx, reverse: true),
+          transactions:
+              current.transactions.where((item) => item.id != tx.id).toList(),
+        ),
+        linkedChange: true);
+  }
+
+  /// Finalize a deposit using the net amount actually received from the bank.
+  /// An existing transaction may be linked when it already records the payout.
+  Future<String?> redeemDeposit({
+    required String investmentId,
+    required String accountId,
+    required DateTime date,
+    required double amount,
+    String? existingTransactionId,
+  }) async {
+    final current = _current;
+    final investment =
+        current.investments.firstWhereOrNull((item) => item.id == investmentId);
+    final terms = investment?.deposit;
+    if (investment == null || terms == null || investment.isRedeemed) {
+      return 'Deposito sudah dicairkan atau tidak ditemukan.';
+    }
+    final day = DateUtils.dateOnly(date);
+    if (day.isBefore(DateUtils.dateOnly(terms.startDate)) ||
+        day.isAfter(DateUtils.dateOnly(DateTime.now())) ||
+        !amount.isFinite ||
+        amount <= 0) {
+      return 'Periksa tanggal dan jumlah pencairan.';
+    }
+    final existing = current.transactions
+        .firstWhereOrNull((tx) => tx.id == existingTransactionId);
+    if (existingTransactionId != null &&
+        (existing == null ||
+            !matchesDepositPayout(existing, accountId, day, amount))) {
+      return 'Transaksi pencairan sudah berubah. Pilih kembali dari riwayat.';
+    }
+    if (!current.activeAccounts.any((account) => account.id == accountId)) {
+      return 'Rekening tujuan tidak aktif atau tidak ditemukan.';
+    }
+    final movement = InvestmentMovement(
+      kind: InvestmentMovementKind.depositPayout,
+      investmentId: investmentId,
+      grossAmount: investment.cost,
+      realizedResult: amount - investment.cost,
+      matchedExisting: existing != null,
+    );
+    final tx = existing?.copyWith(investmentMovement: movement) ??
+        Transaction(
+          id: _uuid.v4(),
+          type: TxType.income,
+          amount: amount,
+          accountId: accountId,
+          category: 'Pencairan Deposito',
+          note: investment.name,
+          date: day,
+          investmentMovement: movement,
+        );
+    final redeemed = investment.copyWith(
+      deposit: terms.withPayout(
+          DepositPayout(transactionId: tx.id, date: day, amount: amount)),
+      updatedAt: DateTime.now(),
+    );
+    await _commit(
+        current.copyWith(
+          investments: [
+            for (final item in current.investments)
+              item.id == investmentId ? redeemed : item,
+          ],
+          accounts: existing == null
+              ? _applyTx(current.accounts, tx)
+              : current.accounts,
+          transactions: [
+            tx,
+            ...current.transactions.where((item) => item.id != tx.id)
+          ],
+        ),
+        linkedChange: true);
+    return null;
+  }
+
+  static bool matchesDepositPayout(
+          Transaction tx, String accountId, DateTime date, double amount) =>
+      tx.type == TxType.income &&
+      tx.accountId == accountId &&
+      tx.amount == amount &&
+      DateUtils.isSameDay(tx.date, date) &&
+      tx.investmentMovement == null &&
+      tx.linkedDebtId == null &&
+      tx.linkedReceivableId == null &&
+      tx.linkedWishId == null &&
+      !tx.isCardPayment &&
+      tx.recurringId == null;
+
+  /// Reconcile the estimated payment with the amount in the bank statement.
+  Future<String?> correctDepositReceipt(String txId, double amount) async {
+    final current = _current;
+    final tx = current.transactions.firstWhereOrNull((item) => item.id == txId);
+    final movement = tx?.investmentMovement;
+    if (tx == null ||
+        movement == null ||
+        !movement.kind.isDeposit ||
+        !movement.isEstimated) {
+      return 'Penerimaan deposito ini sudah dikoreksi atau tidak ditemukan.';
+    }
+    if (!amount.isFinite || amount <= 0) {
+      return 'Periksa nominal dana yang diterima.';
+    }
+    final asset = current.investments
+        .firstWhereOrNull((item) => item.id == movement.investmentId);
+    final terms = asset?.deposit;
+    if (asset == null || terms == null) return 'Deposito tidak ditemukan.';
+    final account = current.activeAccounts
+        .firstWhereOrNull((item) => item.id == tx.accountId);
+    if (account == null) {
+      return 'Aktifkan kembali rekening tujuan terlebih dahulu.';
+    }
+    if (tx.balanceApplied &&
+        account.balance + (amount - tx.amount) < -0.000001) {
+      return 'Saldo rekening tidak cukup untuk mengoreksi penerimaan.';
+    }
+    final payout = terms.payout;
+    final inDepositHistory =
+        movement.kind == InvestmentMovementKind.depositPayout
+            ? payout?.transactionId == tx.id
+            : terms.events.any((event) => event.transactionId == tx.id);
+    if (!inDepositHistory) {
+      return 'Riwayat penerimaan deposito sudah berubah.';
+    }
+    final result = amount - movement.grossAmount;
+    final updated = tx.copyWith(
+      amount: amount,
+      investmentMovement: InvestmentMovement(
+        kind: movement.kind,
+        investmentId: movement.investmentId,
+        grossAmount: movement.grossAmount,
+        realizedResult: result,
+        matchedExisting: movement.matchedExisting,
+      ),
+    );
+    final nextTerms = payout?.transactionId == tx.id
+        ? terms.withPayout(payout!.copyWith(amount: amount, isEstimated: false))
+        : terms.copyWith(
+            events: List.unmodifiable([
+            for (final event in terms.events)
+              event.transactionId == tx.id
+                  ? event.copyWith(interest: result, isEstimated: false)
+                  : event,
+          ]));
+    final accounts =
+        _applyTx(_applyTx(current.accounts, tx, reverse: true), updated);
+    await _commit(
+        current.copyWith(
+          accounts: accounts,
+          investments: [
+            for (final item in current.investments)
+              item.id == asset.id ? item.copyWith(deposit: nextTerms) : item
+          ],
+          transactions: [
+            for (final item in current.transactions)
+              item.id == tx.id ? updated : item
+          ],
+        ),
+        linkedChange: true);
+    return null;
+  }
+
+  Future<void> undoDepositPayout(String id) async {
+    final investment =
+        _current.investments.firstWhereOrNull((item) => item.id == id);
+    final tx = _current.transactions.firstWhereOrNull(
+        (item) => item.id == investment?.deposit?.payout?.transactionId);
+    if (tx == null ||
+        investment == null ||
+        tx.investmentMovement?.investmentId != investment.id ||
+        tx.investmentMovement?.kind != InvestmentMovementKind.depositPayout) {
+      throw StateError('Riwayat pencairan deposito tidak ditemukan.');
+    }
+    final current = _current;
+    final matched = tx.investmentMovement!.matchedExisting;
+    if (!matched) _requireInvestmentReversalBalance(tx);
+    final terms = investment.deposit!;
+    // A manually undone Non-ARO payout must not immediately post again.
+    final nextTerms = terms.copyWith(
+        clearPayout: true,
+        clearRenewalMode: terms.renewalMode == DepositRenewalMode.nonAro);
+    await _commit(
+        current.copyWith(
+          investments: [
+            for (final item in current.investments)
+              if (item.id == id) item.copyWith(deposit: nextTerms) else item,
+          ],
+          accounts: matched
+              ? current.accounts
+              : _applyTx(current.accounts, tx, reverse: true),
+          transactions: [
+            for (final item in current.transactions)
+              if (item.id != tx.id)
+                item
+              else if (matched)
+                item.copyWith(clearInvestmentMovement: true),
+          ],
+        ),
+        linkedChange: true);
   }
 
   /// Beli saham dari RDN: kas RDN berkurang, lot bertambah, harga beli
@@ -1000,14 +1861,23 @@ class AppController extends AsyncNotifier<AppState> {
     required String rdnAccountId,
     required double lots,
     required double pricePerShare,
+    double brokerFee = 0,
   }) async {
-    if (lots <= 0 || pricePerShare <= 0) {
+    if (!lots.isFinite ||
+        !pricePerShare.isFinite ||
+        lots <= 0 ||
+        pricePerShare <= 0) {
       return 'Jumlah lot dan harga harus lebih dari nol.';
     }
     final shares = lots * sharesPerLot;
-    final cost = shares * pricePerShare;
+    final gross = shares * pricePerShare;
+    final cost = gross + brokerFee;
+    if (!cost.isFinite || !brokerFee.isFinite || brokerFee < 0) {
+      return 'Biaya broker tidak valid.';
+    }
 
-    final accMatch = _current.accounts.where((a) => a.id == rdnAccountId);
+    final accMatch = _current.activeAccounts
+        .where((a) => a.id == rdnAccountId && a.type == AccountType.rdn);
     if (accMatch.isEmpty) return 'Rekening RDN tidak ditemukan.';
     final account = accMatch.first;
     if (cost > account.balance) {
@@ -1015,44 +1885,39 @@ class AppController extends AsyncNotifier<AppState> {
           '(butuh ${Fmt.rupiah(cost)}, tersedia ${Fmt.rupiah(account.balance)}).';
     }
 
-    var investments = _current.investments;
-    String stockName;
-    if (investmentId != null) {
-      final invMatch = investments.where((i) => i.id == investmentId);
-      if (invMatch.isEmpty) return 'Saham tidak ditemukan.';
-      final inv = invMatch.first;
-      final newQty = inv.quantity + shares;
-      // Harga beli rata-rata tertimbang.
-      final avgBuy =
-          (inv.quantity * inv.buyPrice + shares * pricePerShare) / newQty;
-      investments = investments
-          .map((i) => i.id == investmentId
-              ? i.copyWith(
-                  quantity: newQty,
-                  buyPrice: avgBuy,
-                  currentPrice: pricePerShare,
-                  updatedAt: DateTime.now())
-              : i)
-          .toList();
-      stockName = inv.name;
-    } else {
-      stockName = (name ?? '').trim().isEmpty
-          ? (ticker.trim().isEmpty ? 'Saham' : ticker.trim())
-          : name!.trim();
-      investments = [
-        ...investments,
+    final now = DateTime.now();
+    final previous = _current.investments.firstWhereOrNull(
+        (item) => item.id == investmentId && item.type == InvestmentType.stock);
+    if (investmentId != null && previous == null) {
+      return 'Saham tidak ditemukan.';
+    }
+    final quantity = (previous?.quantity ?? 0) + shares;
+    final average = ((previous?.cost ?? 0) + cost) / quantity;
+    final tradeName = (name ?? '').trim();
+    final tradeTicker = ticker.trim();
+    final position = previous?.copyWith(
+          quantity: quantity,
+          buyPrice: average,
+          currentPrice: pricePerShare,
+          updatedAt: now,
+        ) ??
         Investment(
           id: _uuid.v4(),
-          name: stockName,
+          name: tradeName.isNotEmpty
+              ? tradeName
+              : (tradeTicker.isNotEmpty ? tradeTicker : 'Saham'),
           type: InvestmentType.stock,
-          quantity: shares,
-          buyPrice: pricePerShare,
+          quantity: quantity,
+          buyPrice: average,
           currentPrice: pricePerShare,
-          ticker: ticker.trim(),
-          updatedAt: DateTime.now(),
-        ),
-      ];
-    }
+          ticker: tradeTicker,
+          updatedAt: now,
+        );
+    final investments = [
+      for (final item in _current.investments)
+        item.id == position.id ? position : item,
+      if (previous == null) position,
+    ];
 
     final tx = Transaction(
       id: _uuid.v4(),
@@ -1060,15 +1925,27 @@ class AppController extends AsyncNotifier<AppState> {
       amount: cost,
       accountId: rdnAccountId,
       category: 'Beli Saham',
-      note: '$stockName ${Fmt.number(lots)} lot @ ${Fmt.rupiah(pricePerShare)}',
-      date: DateTime.now(),
+      note:
+          '${position.name} ${Fmt.number(lots)} lot @ ${Fmt.rupiah(pricePerShare)}',
+      date: now,
+      investmentMovement: InvestmentMovement(
+        kind: InvestmentMovementKind.stockBuy,
+        investmentId: position.id,
+        grossAmount: gross,
+        fee: brokerFee,
+        previousPosition: previous,
+        remainingShares: quantity,
+        remainingUnitCost: average,
+      ),
     );
 
-    await _commit(_current.copyWith(
-      investments: investments,
-      transactions: [tx, ..._current.transactions],
-      accounts: _applyTx(_current.accounts, tx),
-    ));
+    await _commit(
+        _current.copyWith(
+          investments: investments,
+          transactions: [tx, ..._current.transactions],
+          accounts: _applyTx(_current.accounts, tx),
+        ),
+        linkedChange: true);
     return null;
   }
 
@@ -1081,22 +1958,35 @@ class AppController extends AsyncNotifier<AppState> {
     required String rdnAccountId,
     required double lots,
     required double pricePerShare,
+    double brokerFee = 0,
   }) async {
-    if (lots <= 0 || pricePerShare <= 0) {
+    if (!lots.isFinite ||
+        !pricePerShare.isFinite ||
+        lots <= 0 ||
+        pricePerShare <= 0) {
       return 'Jumlah lot dan harga harus lebih dari nol.';
     }
-    final invMatch = _current.investments.where((i) => i.id == investmentId);
+    final invMatch = _current.investments
+        .where((i) => i.id == investmentId && i.type == InvestmentType.stock);
     if (invMatch.isEmpty) return 'Saham tidak ditemukan.';
     final inv = invMatch.first;
 
-    final accMatch = _current.accounts.where((a) => a.id == rdnAccountId);
+    final accMatch = _current.activeAccounts
+        .where((a) => a.id == rdnAccountId && a.type == AccountType.rdn);
     if (accMatch.isEmpty) return 'Rekening RDN tidak ditemukan.';
 
     final shares = lots * sharesPerLot;
     if (shares > inv.quantity) {
       return 'Lot melebihi kepemilikan (${Fmt.number(inv.lots)} lot).';
     }
-    final proceeds = shares * pricePerShare;
+    final gross = shares * pricePerShare;
+    final proceeds = gross - brokerFee;
+    if (!proceeds.isFinite ||
+        !brokerFee.isFinite ||
+        brokerFee < 0 ||
+        proceeds <= 0) {
+      return 'Biaya broker harus lebih kecil dari nilai jual.';
+    }
     final remainingQty = inv.quantity - shares;
 
     final investments = remainingQty <= 0
@@ -1119,13 +2009,25 @@ class AppController extends AsyncNotifier<AppState> {
       note:
           '${inv.name} ${Fmt.number(lots)} lot @ ${Fmt.rupiah(pricePerShare)}',
       date: DateTime.now(),
+      investmentMovement: InvestmentMovement(
+        kind: InvestmentMovementKind.stockSell,
+        investmentId: inv.id,
+        grossAmount: gross,
+        fee: brokerFee,
+        realizedResult: proceeds - shares * inv.buyPrice,
+        previousPosition: inv,
+        remainingShares: remainingQty,
+        remainingUnitCost: inv.buyPrice,
+      ),
     );
 
-    await _commit(_current.copyWith(
-      investments: investments,
-      transactions: [tx, ..._current.transactions],
-      accounts: _applyTx(_current.accounts, tx),
-    ));
+    await _commit(
+        _current.copyWith(
+          investments: investments,
+          transactions: [tx, ..._current.transactions],
+          accounts: _applyTx(_current.accounts, tx),
+        ),
+        linkedChange: true);
     return null;
   }
 
@@ -1183,7 +2085,7 @@ class AppController extends AsyncNotifier<AppState> {
       transactions: [
         for (final transaction in current.transactions)
           if (transaction.linkedDebtId == id)
-            transaction.copyWith(clearLinkedDebtId: true)
+            transaction.copyWith(clearLinkedDebtId: true, isCardPayment: true)
           else
             transaction,
       ],
@@ -1218,7 +2120,7 @@ class AppController extends AsyncNotifier<AppState> {
       return 'Tanggal pembayaran belum terjadi.';
     }
 
-    final accMatch = _current.accounts.where((a) => a.id == accountId);
+    final accMatch = _current.activeAccounts.where((a) => a.id == accountId);
     if (accMatch.isEmpty) return 'Rekening tidak ditemukan.';
     final account = accMatch.first;
 
@@ -1256,6 +2158,7 @@ class AppController extends AsyncNotifier<AppState> {
       note: debt.name,
       linkedDebtId: debtId,
       cardInstallment: installment,
+      isCardPayment: debt.cardSettings != null,
       date: booked,
     );
 
@@ -1359,6 +2262,7 @@ class AppController extends AsyncNotifier<AppState> {
     String? physicalCardId,
     CardPurchase? original,
     required String merchant,
+    String? category,
     required int amount,
     required DateTime date,
     DateTime? postingDate,
@@ -1367,6 +2271,8 @@ class AppController extends AsyncNotifier<AppState> {
     final card = _managedCard(cardId);
     if (card == null) return 'Kartu kredit tidak ditemukan.';
     final cards = card.cardSettings!.cards;
+    final purchaseCategory = (category ?? original?.category ?? '').trim();
+    if (purchaseCategory.length > 80) return 'Kategori terlalu panjang.';
     final assignedId = physicalCardId ?? original?.physicalCardId;
     if ((assignedId != null && !cards.any((item) => item.id == assignedId)) ||
         (assignedId == null && original == null && cards.isNotEmpty)) {
@@ -1408,6 +2314,7 @@ class AppController extends AsyncNotifier<AppState> {
       id: original?.id ?? _uuid.v4(),
       cardId: card.id,
       merchant: merchant.trim(),
+      category: purchaseCategory,
       principal: amount,
       date: date,
       postingDate: DateUtils.isSameDay(booked, date) ? null : booked,
@@ -1616,7 +2523,8 @@ class AppController extends AsyncNotifier<AppState> {
       return null;
     }
 
-    final accMatch = _current.accounts.where((a) => a.id == fundingAccountId);
+    final accMatch =
+        _current.activeAccounts.where((a) => a.id == fundingAccountId);
     if (accMatch.isEmpty) return 'Rekening sumber tidak ditemukan.';
     final account = accMatch.first;
     if (remaining > account.balance) {
@@ -1671,7 +2579,7 @@ class AppController extends AsyncNotifier<AppState> {
     if (match.isEmpty) return 'Piutang tidak ditemukan.';
     final receivable = match.first;
 
-    final accMatch = _current.accounts.where((a) => a.id == accountId);
+    final accMatch = _current.activeAccounts.where((a) => a.id == accountId);
     if (accMatch.isEmpty) return 'Rekening tidak ditemukan.';
 
     if (amount > receivable.remaining) {
@@ -1718,7 +2626,7 @@ class AppController extends AsyncNotifier<AppState> {
   }) async {
     if (amount <= 0) return 'Masukkan jumlah penerimaan yang valid.';
 
-    final accMatch = _current.accounts.where((a) => a.id == accountId);
+    final accMatch = _current.activeAccounts.where((a) => a.id == accountId);
     if (accMatch.isEmpty) return 'Rekening tidak ditemukan.';
 
     // Pinjaman orang ini yang masih berjalan, terurut paling lama dulu (FIFO).
@@ -1791,7 +2699,8 @@ class AppController extends AsyncNotifier<AppState> {
     double ownerShare = 0,
     DateTime? date,
   }) async {
-    final accMatch = _current.accounts.where((a) => a.id == fundingAccountId);
+    final accMatch =
+        _current.activeAccounts.where((a) => a.id == fundingAccountId);
     if (accMatch.isEmpty) return 'Rekening sumber tidak ditemukan.';
     final account = accMatch.first;
 
@@ -1884,21 +2793,34 @@ class AppController extends AsyncNotifier<AppState> {
   }
 
   Future<void> updateWish(WishlistItem wish) async {
+    final current =
+        _current.wishlist.where((item) => item.id == wish.id).firstOrNull;
+    if (current == null) return;
+    final stillFunded =
+        current.purchasedAutomatically && current.savedAmount >= wish.price;
+    final updated = wish.copyWith(
+      savedAmount: current.savedAmount,
+      purchased:
+          current.purchasedAutomatically ? stillFunded : current.purchased,
+      purchasedAutomatically: stillFunded,
+    );
     final wishlist =
-        _current.wishlist.map((w) => w.id == wish.id ? wish : w).toList();
-    await _commit(_current.copyWith(wishlist: wishlist));
+        _current.wishlist.map((w) => w.id == wish.id ? updated : w).toList();
+    await _commit(_current.copyWith(wishlist: wishlist), linkedChange: true);
   }
 
   Future<void> deleteWish(String id) async {
     final wishlist = _current.wishlist.where((w) => w.id != id).toList();
-    await _commit(_current.copyWith(wishlist: wishlist));
+    await _commit(_current.copyWith(wishlist: wishlist), linkedChange: true);
   }
 
   Future<void> toggleWishPurchased(String id) async {
     final wishlist = _current.wishlist
-        .map((w) => w.id == id ? w.copyWith(purchased: !w.purchased) : w)
+        .map((w) => w.id == id
+            ? w.copyWith(purchased: !w.purchased, purchasedAutomatically: false)
+            : w)
         .toList();
-    await _commit(_current.copyWith(wishlist: wishlist));
+    await _commit(_current.copyWith(wishlist: wishlist), linkedChange: true);
   }
 
   /// Catat setoran tabungan untuk sebuah wishlist.
@@ -1915,7 +2837,7 @@ class AppController extends AsyncNotifier<AppState> {
     double amount, {
     String? accountId,
   }) async {
-    if (amount <= 0) return 'Masukkan jumlah yang valid.';
+    if (!amount.isFinite || amount <= 0) return 'Masukkan jumlah yang valid.';
 
     final wishMatch = _current.wishlist.where((w) => w.id == id);
     if (wishMatch.isEmpty) return 'Wishlist tidak ditemukan.';
@@ -1932,19 +2854,21 @@ class AppController extends AsyncNotifier<AppState> {
       savedAmount: newSaved,
       // Tandai selesai otomatis begitu target tercapai.
       purchased: reachedTarget ? true : null,
+      purchasedAutomatically: reachedTarget && !wish.purchased ? true : null,
     );
     final wishlist =
         _current.wishlist.map((w) => w.id == id ? updatedWish : w).toList();
 
     // Tanpa rekening sumber: hanya catat progres tabungan.
     if (accountId == null) {
-      await _commit(_current.copyWith(wishlist: wishlist));
+      await _commit(_current.copyWith(wishlist: wishlist), linkedChange: true);
       return null;
     }
 
-    final accMatch = _current.accounts.where((a) => a.id == accountId);
-    if (accMatch.isEmpty) return 'Rekening sumber tidak ditemukan.';
-    final account = accMatch.first;
+    final account = _current.accounts
+        .where((a) => a.id == accountId && !a.archived)
+        .firstOrNull;
+    if (account == null) return 'Pilih rekening sumber yang masih aktif.';
     if (contribution > account.balance) {
       return 'Saldo ${account.name} tidak cukup. '
           'Tersedia ${Fmt.rupiah(account.balance)}.';
@@ -1957,15 +2881,30 @@ class AppController extends AsyncNotifier<AppState> {
       accountId: accountId,
       category: 'Nabung',
       note: wish.name,
+      linkedWishId: wish.id,
       date: DateTime.now(),
     );
 
-    await _commit(_current.copyWith(
-      wishlist: wishlist,
-      transactions: [tx, ..._current.transactions],
-      accounts: _applyTx(_current.accounts, tx),
-    ));
+    await _commit(
+      _current.copyWith(
+        wishlist: wishlist,
+        transactions: [tx, ..._current.transactions],
+        accounts: _applyTx(_current.accounts, tx),
+      ),
+      linkedChange: true,
+    );
     return null;
+  }
+
+  WishlistItem _reverseWishContribution(WishlistItem wish, double amount) {
+    final savedAmount = (wish.savedAmount - amount).clamp(0, double.infinity);
+    final undoCompletion =
+        wish.purchasedAutomatically && savedAmount < wish.price;
+    return wish.copyWith(
+      savedAmount: savedAmount.toDouble(),
+      purchased: undoCompletion ? false : null,
+      purchasedAutomatically: undoCompletion ? false : null,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -2014,51 +2953,148 @@ class AppController extends AsyncNotifier<AppState> {
     await _commit(_current.copyWith(recurring: list));
   }
 
-  /// Jalankan semua template berulang yang aktif menjadi transaksi nyata
-  /// bertanggal [date] (default hari ini), dalam satu langkah.
-  ///
-  /// Mengembalikan jumlah transaksi yang dibuat. Template yang saldonya tidak
-  /// cukup untuk pengeluaran/transfer dilewati (dihitung di [skipped]).
-  Future<({int created, int skipped})> runAllRecurring({
+  /// Post one occurrence per enabled template for the selected month.
+  /// Existing legacy candidates require explicit review.
+  Future<({int created, int skipped, int alreadyRecorded, int needsReview})>
+      runAllRecurring({
     DateTime? date,
   }) async {
     final when = date ?? DateTime.now();
-    var accounts = _current.accounts;
+    final current = _current;
+    var accounts = current.accounts;
     final newTxns = <Transaction>[];
     var skipped = 0;
+    var alreadyRecorded = 0;
+    var needsReview = 0;
 
-    for (final r in _current.recurring) {
+    for (final r in current.recurring) {
       if (!r.enabled) continue;
-
-      // Validasi saldo untuk pengeluaran & transfer.
-      if (r.type != TxType.income) {
-        final srcMatch = accounts.where((a) => a.id == r.accountId);
-        if (srcMatch.isEmpty || r.amount > srcMatch.first.balance) {
-          skipped++;
-          continue;
-        }
+      if (r.recordedIn(current.transactions, when) != null) {
+        alreadyRecorded++;
+        continue;
+      }
+      if (current.transactions
+          .any((tx) => r.matchesUnlinkedTransaction(tx, when))) {
+        needsReview++;
+        continue;
+      }
+      if (_recurringValidation(r, accounts) != null) {
+        skipped++;
+        continue;
       }
 
-      final tx = Transaction(
-        id: _uuid.v4(),
-        type: r.type,
-        amount: r.amount,
-        accountId: r.accountId,
-        toAccountId: r.toAccountId,
-        category: r.category,
-        note: r.label,
-        date: when,
-      );
+      final tx = _recurringTransaction(r, when);
       accounts = _applyTx(accounts, tx);
       newTxns.add(tx);
     }
 
     if (newTxns.isNotEmpty) {
-      await _commit(_current.copyWith(
-        transactions: [...newTxns, ..._current.transactions],
-        accounts: accounts,
-      ));
+      await _commit(
+        current.copyWith(
+          transactions: [...newTxns, ...current.transactions],
+          accounts: accounts,
+        ),
+        linkedChange: true,
+      );
     }
-    return (created: newTxns.length, skipped: skipped);
+    return (
+      created: newTxns.length,
+      skipped: skipped,
+      alreadyRecorded: alreadyRecorded,
+      needsReview: needsReview,
+    );
   }
+
+  /// An explicit posting after reviewing a legacy match, or an additional
+  /// occurrence when the normal monthly transaction already exists.
+  Future<String?> recordRecurring(
+    String id, {
+    required bool additional,
+    DateTime? date,
+  }) async {
+    final when = date ?? DateTime.now();
+    final current = _current;
+    final template = current.recurring.where((r) => r.id == id).firstOrNull;
+    if (template == null || !template.enabled) {
+      return 'Aktifkan template transaksi rutin terlebih dahulu.';
+    }
+    final recorded = template.recordedIn(current.transactions, when) != null;
+    if (recorded != additional) {
+      return 'Status pencatatan sudah berubah. Periksa kembali template ini.';
+    }
+    final error = _recurringValidation(template, current.accounts);
+    if (error != null) return error;
+    final tx = _recurringTransaction(template, when, additional: additional);
+    await _commit(
+      current.copyWith(
+        transactions: [tx, ...current.transactions],
+        accounts: _applyTx(current.accounts, tx),
+      ),
+      linkedChange: true,
+    );
+    return null;
+  }
+
+  Future<String?> matchRecurringTransaction(
+    String id,
+    String transactionId, {
+    DateTime? month,
+  }) async {
+    final current = _current;
+    final when = month ?? DateTime.now();
+    final template = current.recurring.where((r) => r.id == id).firstOrNull;
+    final tx =
+        current.transactions.where((tx) => tx.id == transactionId).firstOrNull;
+    if (template == null ||
+        tx == null ||
+        template.recordedIn(current.transactions, when) != null ||
+        !template.matchesUnlinkedTransaction(tx, when)) {
+      return 'Transaksi rutin atau kandidat sudah berubah. Periksa kembali.';
+    }
+    await _commit(
+      current.copyWith(transactions: [
+        for (final item in current.transactions)
+          if (item.id == tx.id) tx.copyWith(recurringId: id) else item,
+      ]),
+      linkedChange: true,
+    );
+    return null;
+  }
+
+  String? _recurringValidation(
+      RecurringTransaction template, List<Account> accounts) {
+    final activeIds = {
+      for (final account in accounts)
+        if (!account.archived) account.id
+    };
+    if (!template.hasActiveAccounts(activeIds)) {
+      return 'Pilih rekening aktif pada template ini.';
+    }
+    if (!template.amount.isFinite || template.amount <= 0) {
+      return 'Masukkan jumlah transaksi rutin yang valid.';
+    }
+    final source = accounts.firstWhere((a) => a.id == template.accountId);
+    if (template.type != TxType.income && source.balance < template.amount) {
+      return 'Saldo ${source.name} tidak cukup.';
+    }
+    return null;
+  }
+
+  Transaction _recurringTransaction(
+    RecurringTransaction template,
+    DateTime when, {
+    bool additional = false,
+  }) =>
+      Transaction(
+        // The normal occurrence shares a document ID across devices.
+        id: additional ? _uuid.v4() : template.occurrenceId(when),
+        type: template.type,
+        amount: template.amount,
+        accountId: template.accountId,
+        toAccountId: template.toAccountId,
+        category: template.category,
+        note: template.label,
+        recurringId: template.id,
+        date: when,
+      );
 }

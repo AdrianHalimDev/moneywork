@@ -1,14 +1,13 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:excel/excel.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import '../core/formatters.dart';
 import '../data/app_state.dart';
-import '../models/account.dart';
+import '../models/credit_card.dart';
 import '../models/transaction.dart';
 import 'package:moneywork/l10n/app_localizations.dart';
 import 'report.dart';
@@ -18,43 +17,36 @@ class ExportService {
 
   /// Menghasilkan file PDF dari daftar transaksi dan membuka sistem Share/Save.
   static Future<void> exportTransactionsToPDF({
-    required List<Transaction> transactions,
-    required List<Account> accounts,
+    required ReportPeriod report,
+    required ReportMode mode,
     required String periodName,
-    required MonthlySummary summary,
-    required List<CategorySlice> categories,
     required AppLocalizations l10n,
   }) async {
     final pdf = pw.Document();
-
-    String getAccountName(String id) {
-      final match = accounts.where((a) => a.id == id);
-      return match.isEmpty ? '-' : match.first.name;
-    }
+    final summary = report.summary;
+    final categories = report.categories;
+    final cashFlow = mode == ReportMode.cashFlow;
 
     final headers = [
       l10n.excelHeaderDate,
       l10n.excelHeaderType,
       l10n.excelHeaderCategory,
       l10n.excelHeaderAmount,
-      l10n.excelHeaderAccount,
+      l10n.reportSourceLabel,
       l10n.excelHeaderNote
     ];
 
-    final data = transactions.map((t) {
-      final accStr = t.type == TxType.transfer
-          ? '${getAccountName(t.accountId)} -> ${getAccountName(t.toAccountId ?? '')}'
-          : getAccountName(t.accountId);
-
-      return [
-        Fmt.dateFull(t.date),
-        t.type.label(l10n),
-        t.category.isEmpty ? '-' : t.category,
-        Fmt.rupiahSigned(t.signedAmount),
-        accStr,
-        t.note.isEmpty ? '-' : t.note,
-      ];
-    }).toList();
+    final data = [
+      for (final t in report.rows)
+        [
+          Fmt.dateFull(t.date),
+          t.type.label(l10n),
+          t.category.isEmpty ? '-' : t.category,
+          Fmt.rupiahSigned(t.signedAmount),
+          t.source,
+          t.note.isEmpty ? '-' : t.note,
+        ],
+    ];
 
     pdf.addPage(
       pw.MultiPage(
@@ -71,6 +63,7 @@ class ExportService {
               ),
             ),
           ),
+          pw.Text(mode.label(l10n)),
           pw.SizedBox(height: 16),
           pw.Text(
             l10n.reportPrintedAt(Fmt.dateFull(DateTime.now())),
@@ -84,17 +77,28 @@ class ExportService {
                 child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(l10n.reportCashflowSummary,
+                      pw.Text(
+                          cashFlow
+                              ? l10n.reportCashflowSummary
+                              : mode.label(l10n),
                           style: pw.TextStyle(
                               fontSize: 14, fontWeight: pw.FontWeight.bold)),
                       pw.SizedBox(height: 8),
-                      pw.Text(l10n.reportIncome(Fmt.rupiah(summary.income)),
-                          style: const pw.TextStyle(color: PdfColors.green700)),
+                      if (cashFlow)
+                        pw.Text(l10n.reportIncome(Fmt.rupiah(summary.income)),
+                            style:
+                                const pw.TextStyle(color: PdfColors.green700)),
                       pw.Text(l10n.reportExpense(Fmt.rupiah(summary.expense)),
                           style: const pw.TextStyle(color: PdfColors.red700)),
-                      pw.Divider(),
-                      pw.Text(l10n.reportNet(Fmt.rupiahSigned(summary.net)),
-                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                      if (cashFlow) ...[
+                        pw.Divider(),
+                        pw.Text(l10n.reportNet(Fmt.rupiahSigned(summary.net)),
+                            style:
+                                pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                      ],
+                      if (report.depositResult case final result?)
+                        pw.Text(
+                            '${l10n.reportDepositResult} ${Fmt.rupiahSigned(result)}'),
                     ]),
               ),
               pw.SizedBox(width: 20),
@@ -174,19 +178,27 @@ class ExportService {
 
     await Printing.sharePdf(
       bytes: bytes,
-      filename: 'MoneyWork_Laporan_$periodName.pdf',
+      filename: 'MoneyWork_${mode.label(l10n)}_$periodName.pdf',
     );
   }
 
   /// Menghasilkan file Excel (XLSX) dari daftar transaksi dan membuka sistem Share.
   static Future<void> exportTransactionsToExcel({
-    required List<Transaction> transactions,
-    required List<Account> accounts,
+    required ReportPeriod report,
+    required ReportMode mode,
     required String periodName,
     required AppLocalizations l10n,
-  }) async {
+  }) =>
+      _shareExcel(
+        buildMonthlyExcel(report, mode, periodName, l10n),
+        'MoneyWork_${mode.label(l10n)}_$periodName.xlsx',
+        l10n.shareReportText(periodName),
+      );
+
+  static Excel buildMonthlyExcel(ReportPeriod report, ReportMode mode,
+      String periodName, AppLocalizations l10n) {
     final excel = Excel.createExcel();
-    final sheet = excel['Sheet1'];
+    final sheet = excel[l10n.excelSheetTransactions];
 
     // Header
     sheet.appendRow([
@@ -194,47 +206,70 @@ class ExportService {
       TextCellValue(l10n.excelHeaderType),
       TextCellValue(l10n.excelHeaderCategory),
       TextCellValue(l10n.excelHeaderAmount),
-      TextCellValue(l10n.excelHeaderAccount),
+      TextCellValue(l10n.reportSourceLabel),
       TextCellValue(l10n.excelHeaderNote),
     ]);
 
-    String getAccountName(String id) {
-      final match = accounts.where((a) => a.id == id);
-      return match.isEmpty ? '-' : match.first.name;
-    }
-
-    // Data
-    for (final t in transactions) {
-      final accStr = t.type == TxType.transfer
-          ? '${getAccountName(t.accountId)} -> ${getAccountName(t.toAccountId ?? '')}'
-          : getAccountName(t.accountId);
-
+    for (final t in report.rows) {
       sheet.appendRow([
         TextCellValue(Fmt.dateFull(t.date)),
         TextCellValue(t.type.label(l10n)),
         TextCellValue(t.category.isEmpty ? '-' : t.category),
         DoubleCellValue(t.signedAmount),
-        TextCellValue(accStr),
+        TextCellValue(t.source),
         TextCellValue(t.note.isEmpty ? '-' : t.note),
       ]);
     }
 
-    final fileBytes = excel.save();
-    if (fileBytes != null) {
-      final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/MoneyWork_Laporan_$periodName.xlsx';
-      final file = File(path);
-      await file.writeAsBytes(fileBytes);
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(path)],
-        text: l10n.shareReportText(periodName),
-      ));
+    final summary = excel[mode.label(l10n)];
+    summary.appendRow([TextCellValue(periodName)]);
+    if (mode == ReportMode.cashFlow) {
+      summary.appendRow([
+        TextCellValue(l10n.summaryIncome),
+        DoubleCellValue(report.summary.income),
+      ]);
     }
+    summary.appendRow([
+      TextCellValue(l10n.summaryExpense),
+      DoubleCellValue(report.summary.expense),
+    ]);
+    if (mode == ReportMode.cashFlow) {
+      summary.appendRow([
+        TextCellValue(l10n.summaryNet),
+        DoubleCellValue(report.summary.net),
+      ]);
+    }
+    if (report.depositResult case final result?) {
+      summary.appendRow([
+        TextCellValue(l10n.reportDepositResult),
+        DoubleCellValue(result),
+      ]);
+    }
+    if (report.categories.isNotEmpty) {
+      summary.appendRow([TextCellValue(l10n.reportExpenseByCategory)]);
+      for (final category in report.categories) {
+        summary.appendRow([
+          TextCellValue(category.label),
+          DoubleCellValue(category.amount),
+        ]);
+      }
+    }
+    excel.delete('Sheet1');
+    excel.setDefaultSheet(mode.label(l10n));
+    return excel;
   }
 
   /// Menghasilkan file Excel (XLSX) berisi semua data aplikasi (Backup Data).
-  static Future<void> exportAllToExcel(
-      AppState state, AppLocalizations l10n) async {
+  static Future<void> exportAllToExcel(AppState state, AppLocalizations l10n) {
+    final dateStr = DateTime.now().toIso8601String().split('T').first;
+    return _shareExcel(
+      buildAllExcel(state, l10n),
+      'MoneyWork_Backup_AllData_$dateStr.xlsx',
+      l10n.shareBackupText(dateStr),
+    );
+  }
+
+  static Excel buildAllExcel(AppState state, AppLocalizations l10n) {
     final excel = Excel.createExcel();
 
     String getAccountName(String id) {
@@ -250,7 +285,8 @@ class ExportService {
       TextCellValue(l10n.excelHeaderType),
       TextCellValue(l10n.excelHeaderBalance),
       TextCellValue(l10n.excelHeaderBankNo),
-      TextCellValue(l10n.excelHeaderCreatedAt)
+      TextCellValue(l10n.excelHeaderCreatedAt),
+      TextCellValue(l10n.excelHeaderStatus),
     ]);
     for (final a in state.accounts) {
       sheetAkun.appendRow([
@@ -259,7 +295,9 @@ class ExportService {
         TextCellValue(a.type.label(l10n)),
         DoubleCellValue(a.balance),
         TextCellValue(a.accountNumber),
-        TextCellValue(Fmt.dateFull(a.createdAt))
+        TextCellValue(Fmt.dateFull(a.createdAt)),
+        TextCellValue(
+            a.archived ? l10n.archivedAccountStatus : l10n.statusActive),
       ]);
     }
 
@@ -272,8 +310,21 @@ class ExportService {
       TextCellValue(l10n.excelHeaderCategory),
       TextCellValue(l10n.excelHeaderAmount),
       TextCellValue(l10n.excelHeaderAccount),
-      TextCellValue(l10n.excelHeaderNote)
+      TextCellValue(l10n.excelHeaderNote),
+      TextCellValue(l10n.creditGroup),
+      TextCellValue(l10n.reportPurchaseId),
+      TextCellValue(l10n.creditInstallment),
+      TextCellValue(l10n.tradeGrossAmount),
+      TextCellValue(l10n.tradeBrokerFee),
+      TextCellValue(l10n.investmentRealizedResult),
     ]);
+    final cardGroups = {
+      for (final debt in state.debts)
+        if (debt.cardSettings != null) debt.id: debt.name,
+    };
+    final purchases = {
+      for (final purchase in state.cardPurchases) purchase.id: purchase
+    };
     for (final t in state.transactions) {
       final accStr = t.type == TxType.transfer
           ? '${getAccountName(t.accountId)} -> ${getAccountName(t.toAccountId ?? '')}'
@@ -285,7 +336,21 @@ class ExportService {
         TextCellValue(t.category),
         DoubleCellValue(t.signedAmount),
         TextCellValue(accStr),
-        TextCellValue(t.note)
+        TextCellValue(t.note),
+        TextCellValue(cardGroups[t.linkedDebtId] ?? ''),
+        TextCellValue(t.cardInstallment?.purchaseId ?? ''),
+        if (t.cardInstallment case final target?)
+          IntCellValue(
+              purchases[target.purchaseId]?.installmentNumber(target.index) ??
+                  target.index + 1)
+        else
+          null,
+        if (t.investmentMovement case final movement?) ...[
+          DoubleCellValue(movement.grossAmount),
+          DoubleCellValue(movement.fee),
+          if (movement.realizedResult case final result?)
+            DoubleCellValue(result),
+        ],
       ]);
     }
 
@@ -341,7 +406,9 @@ class ExportService {
       TextCellValue(l10n.excelHeaderCurrentPrice),
       TextCellValue(l10n.excelHeaderTotalCost),
       TextCellValue(l10n.excelHeaderTotalMarket),
-      TextCellValue(l10n.excelHeaderReturn)
+      TextCellValue(l10n.excelHeaderReturn),
+      TextCellValue(l10n.depositPayoutDate),
+      TextCellValue(l10n.depositActualPayout),
     ]);
     for (final i in state.investments) {
       sheetInvestasi.appendRow([
@@ -354,7 +421,11 @@ class ExportService {
         DoubleCellValue(i.currentPrice),
         DoubleCellValue(i.cost),
         DoubleCellValue(i.marketValue),
-        DoubleCellValue(i.gainPercent)
+        if (i.isRedeemed) null else DoubleCellValue(i.gainPercent),
+        if (i.deposit?.payout case final payout?) ...[
+          TextCellValue(Fmt.dateFull(payout.date)),
+          DoubleCellValue(payout.amount),
+        ],
       ]);
     }
 
@@ -405,22 +476,114 @@ class ExportService {
       ]);
     }
 
-    // Excel starts with a default "Sheet1", remove it if not used.
-    if (excel.tables.containsKey('Sheet1') && excel.tables.length > 1) {
-      excel.delete('Sheet1');
+    _addCreditCardSheets(excel, state, l10n);
+    excel.delete('Sheet1');
+    return excel;
+  }
+
+  static void _addCreditCardSheets(
+      Excel excel, AppState state, AppLocalizations l10n) {
+    final groupById = {
+      for (final debt in state.debts)
+        if (debt.cardSettings != null) debt.id: debt,
+    };
+    final cardNames = {
+      for (final group in groupById.values)
+        for (final card in group.cardSettings!.cards)
+          (group.id, card.id): card.identity.name,
+    };
+    String cardName(CardPurchase purchase) =>
+        cardNames[(purchase.cardId, purchase.physicalCardId)] ?? '';
+
+    final purchaseSheet = excel[l10n.reportCardPurchasesSheet];
+    purchaseSheet.appendRow([
+      TextCellValue(l10n.reportPurchaseId),
+      TextCellValue(l10n.creditGroup),
+      TextCellValue(l10n.creditCards),
+      TextCellValue(l10n.creditPurchaseDate),
+      TextCellValue(l10n.creditPostingDate),
+      TextCellValue(l10n.creditMerchant),
+      TextCellValue(l10n.excelHeaderCategory),
+      TextCellValue(l10n.excelHeaderAmount),
+      TextCellValue(l10n.creditPlanFee),
+      TextCellValue(l10n.creditFirstBill),
+      TextCellValue(l10n.creditPlanMonths),
+      TextCellValue(l10n.creditPreviouslyPaid),
+    ]);
+
+    for (final purchase in state.cardPurchases) {
+      purchaseSheet.appendRow([
+        TextCellValue(purchase.id),
+        TextCellValue(groupById[purchase.cardId]?.name ?? ''),
+        TextCellValue(cardName(purchase)),
+        TextCellValue(Fmt.dateFull(purchase.date)),
+        TextCellValue(Fmt.dateFull(purchase.bookedOn)),
+        TextCellValue(purchase.merchant),
+        TextCellValue(
+            purchase.category.isEmpty ? l10n.creditCards : purchase.category),
+        IntCellValue(purchase.principal),
+        IntCellValue(purchase.fee),
+        TextCellValue(Fmt.monthYear(purchase.firstBill)),
+        IntCellValue(purchase.installmentTotal),
+        IntCellValue(purchase.paidBeforeTracking),
+      ]);
     }
 
-    final fileBytes = excel.save();
-    if (fileBytes != null) {
-      final dir = await getTemporaryDirectory();
-      final dateStr = DateTime.now().toIso8601String().split('T').first;
-      final path = '${dir.path}/MoneyWork_Backup_AllData_$dateStr.xlsx';
-      final file = File(path);
-      await file.writeAsBytes(fileBytes);
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(path)],
-        text: l10n.shareBackupText(dateStr),
-      ));
+    final scheduleSheet = excel[l10n.reportInstallmentsSheet];
+    scheduleSheet.appendRow([
+      TextCellValue(l10n.reportPurchaseId),
+      TextCellValue(l10n.creditGroup),
+      TextCellValue(l10n.creditCards),
+      TextCellValue(l10n.creditMerchant),
+      TextCellValue(l10n.creditInstallment),
+      TextCellValue(l10n.excelHeaderDueDate),
+      TextCellValue(l10n.reportInstallmentCharged),
+      TextCellValue(l10n.reportInstallmentPaidAmount),
+      TextCellValue(l10n.creditInstallmentRemaining),
+    ]);
+
+    for (final group in groupById.values) {
+      final settings = group.cardSettings!;
+      final billing = CardBilling(
+        settings,
+        state.purchasesFor(group.id),
+        group.remaining,
+        payments: state.paymentsFor(group.id),
+      );
+      for (final slot in billing.installmentSchedule) {
+        final line = slot.line;
+        final purchase = line.purchase!;
+        scheduleSheet.appendRow([
+          TextCellValue(purchase.id),
+          TextCellValue(group.name),
+          TextCellValue(cardName(purchase)),
+          TextCellValue(purchase.merchant),
+          TextCellValue(l10n.creditInstallmentNumber(
+              purchase.installmentNumber(line.index),
+              purchase.installmentTotal)),
+          TextCellValue(Fmt.dateFull(settings.dueDate(line.month))),
+          DoubleCellValue(line.amount),
+          DoubleCellValue(line.amount - slot.remaining),
+          DoubleCellValue(slot.remaining),
+        ]);
+      }
     }
+  }
+
+  static Future<void> _shareExcel(
+      Excel excel, String filename, String text) async {
+    final fileBytes = excel.save();
+    if (fileBytes == null) return;
+    await SharePlus.instance.share(ShareParams(
+      files: [
+        XFile.fromData(
+          Uint8List.fromList(fileBytes),
+          mimeType:
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ),
+      ],
+      fileNameOverrides: [filename],
+      text: text,
+    ));
   }
 }

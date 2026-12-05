@@ -15,6 +15,7 @@ import '../data/display_preferences.dart';
 import '../widgets/display_controls.dart';
 import '../widgets/sync_indicator.dart';
 import '../widgets/dialogs/transaction_editor.dart';
+import '../widgets/dialogs/investment_movement_dialogs.dart';
 import '../widgets/display_order_sheet.dart';
 import '../widgets/institution_logo.dart';
 import 'finance_tools_screen.dart';
@@ -121,7 +122,7 @@ class _BodyState extends ConsumerState<_Body> {
 
   @override
   Widget build(BuildContext context) {
-    if (state.orderedAccounts.isEmpty) {
+    if (state.accounts.isEmpty) {
       return EmptyState(
         icon: Icons.account_balance_wallet_outlined,
         title: AppLocalizations.of(context)!.emptyAccountTitle,
@@ -168,6 +169,28 @@ class _BodyState extends ConsumerState<_Body> {
                                                 fontWeight: FontWeight.w600)),
                                   ])))),
                   _AccountsStrip(state: state),
+                  if (state.archivedAccounts.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Card(
+                        child: ExpansionTile(
+                          key: const ValueKey('archived-accounts'),
+                          leading: const Icon(Icons.archive_outlined),
+                          title: Text(AppLocalizations.of(context)!.archivedAccounts),
+                          children: [
+                            for (final account in state.archivedAccounts)
+                              ListTile(
+                                key: ValueKey('archived-account-${account.id}'),
+                                title: Text(account.name),
+                                subtitle: Text(account.type.label(
+                                    AppLocalizations.of(context)!)),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => showAccountDetails(context, account.id),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                   SectionHeader(
                       title: AppLocalizations.of(context)!.transactionHistory),
                   if (state.transactions.isNotEmpty) _filterBar(),
@@ -277,19 +300,15 @@ class _BodyState extends ConsumerState<_Body> {
   }
 
   Widget _accountFilterChip() {
-    final selectedName = _accountFilter == null
-        ? null
-        : state.orderedAccounts
-            .firstWhere((a) => a.id == _accountFilter,
-                orElse: () => state.orderedAccounts.first)
-            .name;
+    final selectedName =
+        state.accounts.firstWhereOrNull((a) => a.id == _accountFilter)?.name;
     return PopupMenuButton<String?>(
       onSelected: (v) => setState(() => _accountFilter = v),
       itemBuilder: (context) => [
         PopupMenuItem(
             value: null,
             child: Text(AppLocalizations.of(context)!.filterAllAccounts)),
-        for (final a in state.orderedAccounts)
+        for (final a in state.orderedAllAccounts)
           PopupMenuItem(value: a.id, child: Text(a.name)),
       ],
       child: Chip(
@@ -320,7 +339,7 @@ class _AccountsStrip extends ConsumerWidget {
             label: Text(AppLocalizations.of(context)!.accountLabel),
           ),
         ),
-        Padding(
+        if (state.orderedAccounts.isNotEmpty) Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Align(
                 alignment: Alignment.centerRight,
@@ -485,24 +504,17 @@ class _TransactionsTable extends ConsumerWidget {
                     DataCell(IconButton(
                         tooltip: l10n.deleteLabel,
                         icon: const Icon(Icons.delete_outline, size: 19),
-                        onPressed: () async {
-                          final ctrl = ref.read(appStateProvider.notifier);
-                          if (await _TxRow(tx: tx, state: state)
-                              ._confirmDelete(context)) {
-                            await ctrl.deleteTransaction(tx.id);
-                          }
-                        })),
+                        onPressed: state.usesArchivedAccount(tx)
+                            ? null
+                            : () => _TxRow(tx: tx, state: state)
+                                ._requestDelete(context, ref))),
                   ]),
           ],
         ));
   }
 
   String _name(String id) =>
-      state.orderedAccounts
-          .where((a) => a.id == id)
-          .map((a) => a.name)
-          .firstOrNull ??
-      '-';
+      state.accounts.firstWhereOrNull((a) => a.id == id)?.name ?? '-';
 }
 
 class _TxRow extends ConsumerWidget {
@@ -511,7 +523,7 @@ class _TxRow extends ConsumerWidget {
   final AppState state;
 
   String _accountName(String id) {
-    final m = state.orderedAccounts.where((a) => a.id == id);
+    final m = state.accounts.where((a) => a.id == id);
     return m.isEmpty ? '-' : m.first.name;
   }
 
@@ -534,19 +546,22 @@ class _TxRow extends ConsumerWidget {
             if (tx.category.isNotEmpty) tx.category,
             _accountName(tx.accountId),
           ].join(' · ');
+    final archived = state.usesArchivedAccount(tx);
 
     return Dismissible(
       key: ValueKey(tx.id),
-      direction: DismissDirection.endToStart,
+      direction:
+          archived ? DismissDirection.none : DismissDirection.endToStart,
       background: Container(
         alignment: Alignment.centerRight,
         color: AppTheme.expense.withValues(alpha: 0.12),
         padding: const EdgeInsets.only(right: 20),
         child: const Icon(Icons.delete_outline, color: AppTheme.expense),
       ),
-      confirmDismiss: (_) => _confirmDelete(context),
-      onDismissed: (_) =>
-          ref.read(appStateProvider.notifier).deleteTransaction(tx.id),
+      confirmDismiss: (_) async {
+        await _requestDelete(context, ref);
+        return false;
+      },
       child: ListTile(
         onTap: () => showTransactionDialog(context, ref, state, existing: tx),
         leading: IconBadge(icon: icon, color: color),
@@ -558,35 +573,74 @@ class _TxRow extends ConsumerWidget {
             style: TextStyle(color: color, fontWeight: FontWeight.w600)),
         // Geser ke kiri untuk hapus, atau tahan (long-press) bila gestur geser
         // sulit — keduanya melalui konfirmasi yang sama.
-        onLongPress: () async {
-          final ctrl = ref.read(appStateProvider.notifier);
-          if (await _confirmDelete(context)) {
-            await ctrl.deleteTransaction(tx.id);
-          }
-        },
+        onLongPress: archived ? null : () => _requestDelete(context, ref),
       ),
     );
   }
 
-  Future<bool> _confirmDelete(BuildContext context) async {
-    final ok = await showDialog<bool>(
+  Future<void> _requestDelete(BuildContext context, WidgetRef ref) async {
+    final ctrl = ref.read(appStateProvider.notifier);
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final candidates = ctrl.legacyWishlistMatches(tx);
+    final linkedWish = state.wishlist.any((wish) => wish.id == tx.linkedWishId);
+    String? legacyWishId;
+    final confirmed = await showDialog<bool>(
       context: context,
-      // Pakai context milik dialog (dialogCtx) untuk pop — bukan context baris,
-      // yang resolve ke navigator halaman dan malah menutup layar (layar hitam).
-      builder: (dialogCtx) => AlertDialog(
-        title: Text('${AppLocalizations.of(context)!.deleteLabel}?'),
-        content: Text(AppLocalizations.of(context)!.deleteTransactionWarning),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogCtx, false),
-              child: Text(AppLocalizations.of(context)!.cancelButton)),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogCtx, true),
-              child: Text(AppLocalizations.of(context)!.deleteLabel)),
-        ],
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text('${l10n.deleteLabel}?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(linkedWish
+                  ? l10n.deleteWishContributionWarning
+                  : l10n.deleteTransactionWarning),
+              if (candidates.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(l10n.deleteLegacyWishContributionHint),
+                DropdownButton<String>(
+                  isExpanded: true,
+                  value: legacyWishId,
+                  hint: Text(l10n.deleteLegacyWishOnlyTransaction),
+                  items: [
+                    DropdownMenuItem(
+                        child: Text(l10n.deleteLegacyWishOnlyTransaction)),
+                    for (final wish in candidates)
+                      DropdownMenuItem(
+                        value: wish.id,
+                        child: Text(
+                          '${wish.name} · ${Fmt.date(wish.createdAt)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (id) => setState(() => legacyWishId = id),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogCtx, false),
+                child: Text(l10n.cancelButton)),
+            FilledButton(
+                onPressed: () => Navigator.pop(dialogCtx, true),
+                child: Text(l10n.deleteLabel)),
+          ],
+        ),
       ),
     );
-    return ok ?? false;
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ctrl.deleteTransaction(tx.id, legacyWishId: legacyWishId);
+    } catch (error) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+            SnackBar(content: Text('${l10n.snackFailed} $error')));
+      }
+    }
   }
 }
 
@@ -781,6 +835,10 @@ class _AccountEditorState extends ConsumerState<_AccountEditor> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
+    final state = ref.watch(appStateProvider).valueOrNull;
+    final account = state?.accounts.firstWhereOrNull(
+        (account) => account.id == widget.existing?.id);
+    final canDelete = account != null && state!.canDeleteAccount(account);
     return PopScope(
       canPop: !_busy,
       child: Material(
@@ -947,7 +1005,7 @@ class _AccountEditorState extends ConsumerState<_AccountEditor> {
                               spacing: 12,
                               runSpacing: 8,
                               children: [
-                                if (_isEdit)
+                                if (canDelete)
                                   TextButton.icon(
                                       key: const ValueKey(
                                           'account-editor-delete'),
@@ -1014,11 +1072,13 @@ Future<void> showTransactionDialog(
   String? initialAccountId,
   TxType initialType = TxType.expense,
 }) =>
-    showFocusTransactionEditor(context, ref, state,
-        prefilledAmount: prefilledAmount,
-        existing: existing,
-        initialType: initialType,
-        initialAccountId: initialAccountId);
+    existing != null && existing.investmentMovement != null
+        ? showInvestmentMovementDetails(context, existing)
+        : showFocusTransactionEditor(context, ref, state,
+            prefilledAmount: prefilledAmount,
+            existing: existing,
+            initialType: initialType,
+            initialAccountId: initialAccountId);
 
 Future<void> showAccountDetails(BuildContext context, String accountId) =>
     Navigator.of(context, rootNavigator: true).push<void>(MaterialPageRoute(
@@ -1027,6 +1087,69 @@ Future<void> showAccountDetails(BuildContext context, String accountId) =>
 class AccountDetailsScreen extends ConsumerWidget {
   const AccountDetailsScreen({super.key, required this.accountId});
   final String accountId;
+
+  Future<void> _changeArchiveStatus(
+    BuildContext context,
+    WidgetRef ref,
+    AppState state,
+    Account account,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    if (!account.archived) {
+      if (!account.hasZeroBalance) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.archiveAccountRequiresZero)),
+        );
+        return;
+      }
+      final recurring = state.activeRecurringForAccount(account.id).toList();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.archiveAccount),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(l10n.archiveAccountConfirm),
+                if (recurring.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(l10n.archivedAccountRecurring),
+                  for (final template in recurring) Text('• ${template.label}'),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(l10n.cancelButton),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.archiveAccount),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+    try {
+      await ref.read(appStateProvider.notifier).setAccountArchived(
+            account.id,
+            !account.archived,
+          );
+    } catch (_) {
+      if (!context.mounted) return;
+      final live = ref.read(appStateProvider).valueOrNull?.accounts
+          .firstWhereOrNull((item) => item.id == account.id);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(!account.archived && live != null && !live.hasZeroBalance
+              ? l10n.archiveAccountRequiresZero
+              : l10n.focusAccountSaveFailed)));
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1040,7 +1163,7 @@ class AccountDetailsScreen extends ConsumerWidget {
         title: Text(account?.name ?? l10n.focusAccountDetails),
         actions: [
           const AmountVisibilityButton(),
-          if (account != null)
+          if (account != null && !account.archived)
             IconButton(
               key: const ValueKey('edit-account-details'),
               tooltip: l10n.editAccount,
@@ -1092,12 +1215,36 @@ class AccountDetailsScreen extends ConsumerWidget {
                             Text(live.accountNumber,
                                 style: Theme.of(context).textTheme.bodySmall),
                           const SizedBox(height: 16),
-                          FilledButton.icon(
-                              onPressed: () => showTransactionDialog(
-                                  context, ref, current,
-                                  initialAccountId: live.id),
-                              icon: const Icon(Icons.add),
-                              label: Text(l10n.focusRecordHere)),
+                          if (live.archived) ...[
+                            Text(l10n.archivedAccountStatus),
+                            const SizedBox(height: 8),
+                            FilledButton.icon(
+                              onPressed: () => _changeArchiveStatus(
+                                  context, ref, current, live),
+                              icon: const Icon(Icons.unarchive_outlined),
+                              label: Text(l10n.reactivateAccount),
+                            ),
+                          ] else
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: () => showTransactionDialog(
+                                      context, ref, current,
+                                      initialAccountId: live.id),
+                                  icon: const Icon(Icons.add),
+                                  label: Text(l10n.focusRecordHere),
+                                ),
+                                TextButton.icon(
+                                  key: const ValueKey('archive-account'),
+                                  onPressed: () => _changeArchiveStatus(
+                                      context, ref, current, live),
+                                  icon: const Icon(Icons.archive_outlined),
+                                  label: Text(l10n.archiveAccount),
+                                ),
+                              ],
+                            ),
                         ],
                       ))),
               const SizedBox(height: 20),
@@ -1155,6 +1302,7 @@ class _AccountHistoryRow extends ConsumerWidget {
       subtitle: Text([
         if (tx.type == TxType.transfer) '$source → $destination',
         if (tx.category.isNotEmpty) tx.category,
+        if (tx.statementMatchKeys.containsKey(accountId)) l10n.statementVerified,
         Fmt.date(tx.date),
       ].join(' · ')),
       trailing: ConstrainedBox(

@@ -111,21 +111,28 @@ class RecordCodec {
     return AppState.fromJson(json);
   }
 
-  /// Dokumen akun yang harus ikut diperiksa revisinya ketika transaksi berubah.
-  /// Ini mencegah dua perangkat menghabiskan saldo awal yang sama bersamaan.
+  /// Dokumen akun yang diperiksa saat transaksi atau referensi rekening berubah.
+  /// Revisi rekening melindungi saldo dan keputusan untuk mengarsipkan rekening.
   static Set<String> affectedAccountKeys(
     Map<String, Map<String, dynamic>> before,
     Map<String, Map<String, dynamic>> after,
-    Iterable<String> transactionKeys,
+    Iterable<String> keys,
   ) {
     final affected = <String>{};
-    for (final key in transactionKeys) {
-      if (!key.startsWith('transactions/')) continue;
+    for (final key in keys) {
+      final hasTransferLeg =
+          key.startsWith('transactions/') || key.startsWith('recurring/');
+      final isWish = key.startsWith('wishlist/');
+      if (!hasTransferLeg && !isWish) continue;
       for (final record in [before[key], after[key]]) {
         if (record == null) continue;
-        final accountId = record['accountId'];
-        if (accountId is String) affected.add('accounts/$accountId');
-        if (record['type'] == 'transfer' && record['toAccountId'] is String) {
+        final accountId = record[isWish ? 'savingAccountId' : 'accountId'];
+        if (accountId is String) {
+          affected.add('accounts/$accountId');
+        }
+        if (hasTransferLeg &&
+            record['type'] == 'transfer' &&
+            record['toAccountId'] is String) {
           affected.add('accounts/${record['toAccountId']}');
         }
       }

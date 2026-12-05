@@ -1,169 +1,229 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
-import 'package:moneywork/l10n/app_localizations.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-import '../models/wishlist_item.dart';
+import '../core/formatters.dart';
+import '../data/app_state.dart';
+import '../l10n/app_localizations.dart';
 
-/// Layanan notifikasi lokal terjadwal (Android).
-///
-/// Menjadwalkan pengingat di perangkat — muncul walau aplikasi ditutup, tanpa
-/// server. Di web semua method tidak melakukan apa-apa (no-op) karena fitur ini
-/// ditujukan untuk mobile.
+typedef LocalReminder = ({
+  String key,
+  String title,
+  String message,
+  int hour,
+  int minute,
+  int? monthlyDay,
+  DateTime? date,
+});
+
+final notificationServiceProvider =
+    Provider<NotificationService>((_) => NotificationService.instance);
+
+final remindersEnabledProvider =
+    AsyncNotifierProvider.family<ReminderPreference, bool, String>(
+        ReminderPreference.new);
+
+class ReminderPreference extends FamilyAsyncNotifier<bool, String> {
+  @override
+  Future<bool> build(String uid) =>
+      ref.watch(notificationServiceProvider).remindersEnabled(uid);
+
+  Future<void> setEnabled(bool enabled) async {
+    await ref
+        .read(notificationServiceProvider)
+        .setRemindersEnabled(arg, enabled);
+    state = AsyncData(enabled);
+  }
+}
+
+/// Converts current account data to reminders, without reading platform state.
+List<LocalReminder> localReminderPlan(AppState state, AppLocalizations l10n) =>
+    [
+      (
+        key: 'daily',
+        title: l10n.notifDailyTitle,
+        message: l10n.notifDailyBody,
+        hour: state.reminderHour,
+        minute: state.reminderMinute,
+        monthlyDay: null,
+        date: null,
+      ),
+      for (final wish in state.wishlist)
+        if (!wish.purchased &&
+            wish.remainingToSave > 0 &&
+            wish.reminderDay >= 1 &&
+            wish.reminderDay <= 28)
+          (
+            key: 'wish-${wish.id}',
+            title: l10n.notifSaveTitle,
+            message: wish.monthlySaving > 0
+                ? l10n.notifSaveAmount(
+                    Fmt.rupiah(wish.monthlySaving), wish.name)
+                : l10n.notifSaveGeneral(wish.name),
+            hour: 9,
+            minute: 0,
+            monthlyDay: wish.reminderDay,
+            date: null,
+          ),
+      for (final investment in state.investments)
+        if (investment.deposit case final deposit? when !investment.isRedeemed)
+          (
+            key: 'deposit-${investment.id}',
+            title: l10n.depositReminderTitle,
+            message: l10n.depositReminderBody(investment.name),
+            hour: 9,
+            minute: 0,
+            monthlyDay: null,
+            date: deposit.maturityDate,
+          ),
+    ];
+
+/// Android notifications are local to this device and to the active account.
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
 
-  final FlutterLocalNotificationsPlugin _plugin =
-      FlutterLocalNotificationsPlugin();
-  bool _ready = false;
+  final _plugin = FlutterLocalNotificationsPlugin();
+  Future<void>? _initialization;
+  Future<void> _queued = Future.value();
+  String? _activeUid;
 
-  // ID stabil agar penjadwalan ulang menimpa, bukan menumpuk.
-  static const int _dailyId = 1000;
-  static const int _wishlistBaseId = 2000;
+  bool get supported => !kIsWeb && Platform.isAndroid;
 
-  static const AndroidNotificationDetails _androidDetails =
-      AndroidNotificationDetails(
-    'moneywork_reminders',
-    'Pengingat MoneyWork',
-    channelDescription: 'Pengingat catat transaksi & menabung',
-    importance: Importance.high,
-    priority: Priority.high,
-  );
+  Future<void> init() =>
+      supported ? _initialization ??= _initialize() : Future.value();
 
-  NotificationDetails get _details =>
-      const NotificationDetails(android: _androidDetails);
-
-  /// Inisialisasi plugin & zona waktu. Aman dipanggil berkali-kali.
-  Future<void> init() async {
-    if (kIsWeb || _ready) return;
+  Future<void> _initialize() async {
     tzdata.initializeTimeZones();
-    // Asia/Jakarta sebagai default; cukup untuk pemakaian lokal.
     tz.setLocalLocation(tz.getLocation('Asia/Jakarta'));
-
-    const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-    );
-    await _plugin.initialize(settings);
-    _ready = true;
+    await _plugin.initialize(const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher')));
   }
 
-  /// Minta izin notifikasi (Android 13+) & alarm presisi. Mengembalikan
-  /// `true` bila izin notifikasi diberikan.
+  AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+
   Future<bool> requestPermissions() async {
-    if (kIsWeb) return false;
     await init();
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    if (android == null) return false;
-    final granted = await android.requestNotificationsPermission() ?? false;
-    // Izin alarm presisi (untuk jadwal akurat di Android 12+).
-    await android.requestExactAlarmsPermission();
-    return granted;
+    if (!supported) return false;
+    return await _android?.requestNotificationsPermission() ?? false;
   }
 
-  /// Apakah izin notifikasi sudah diberikan.
-  Future<bool> isEnabled() async {
-    if (kIsWeb) return false;
-    await init();
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    return await android?.areNotificationsEnabled() ?? false;
+  String _key(String uid) => 'notification_opt_in_v1_$uid';
+
+  Future<bool> remindersEnabled(String uid) async =>
+      supported &&
+      ((await SharedPreferences.getInstance()).getBool(_key(uid)) ?? false);
+
+  Future<void> setRemindersEnabled(String uid, bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(_key(uid), enabled)) {
+      throw StateError('Could not store notification preference');
+    }
+    if (!enabled) await stop(uid);
   }
 
-  /// Jadwalkan pengingat harian "catat transaksi" pada [hour]:[minute].
-  Future<void> scheduleDailyReminder(AppLocalizations l10n, {int hour = 20, int minute = 0}) async {
-    if (kIsWeb) return;
-    await init();
-    await _plugin.zonedSchedule(
-      _dailyId,
-      l10n.notifDailyTitle,
-      l10n.notifDailyBody,
-      _nextInstanceOfTime(hour, minute),
-      _details,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-      matchDateTimeComponents: DateTimeComponents.time, // ulang tiap hari
-    );
+  Future<void> _enqueue(Future<void> Function() command) {
+    final next = _queued.then((_) => command());
+    // Allow later changes (including logout) even if one schedule failed.
+    _queued = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
   }
 
-  Future<void> cancelDailyReminder() async {
-    if (kIsWeb) return;
-    await init();
-    await _plugin.cancel(_dailyId);
+  Future<void> stop(String? uid) {
+    if (!supported) return Future.value();
+    return _enqueue(() async {
+      if (uid != null && _activeUid != null && _activeUid != uid) return;
+      await init();
+      await _plugin.cancelAll();
+      _activeUid = null;
+    });
   }
 
-  /// Jadwalkan pengingat menabung bulanan untuk tiap wishlist yang punya
-  /// [WishlistItem.reminderDay] aktif. Menjadwalkan ulang dari awal tiap
-  /// dipanggil agar selalu sinkron dengan data terbaru.
-  Future<void> scheduleWishlistReminders(List<WishlistItem> wishlist, AppLocalizations l10n) async {
-    if (kIsWeb) return;
-    await init();
-    // Bersihkan jadwal wishlist lama (rentang id khusus).
-    final pending = await _plugin.pendingNotificationRequests();
-    for (final p in pending) {
-      if (p.id >= _wishlistBaseId && p.id < _wishlistBaseId + 1000) {
-        await _plugin.cancel(p.id);
+  Future<void> sync(String uid, bool enabled, List<LocalReminder> plan) {
+    if (!supported) return Future.value();
+    return _enqueue(() async {
+      await init();
+      if (_activeUid != uid) {
+        await _plugin.cancelAll();
+        _activeUid = uid;
       }
-    }
-
-    final targets = wishlist
-        .where((w) =>
-            !w.purchased && w.reminderDay >= 1 && w.reminderDay <= 28)
-        .toList();
-    for (var i = 0; i < targets.length; i++) {
-      final w = targets[i];
-      final amount = w.monthlySaving > 0
-          ? l10n.notifSaveAmount(_short(w.monthlySaving), w.name)
-          : l10n.notifSaveGeneral(w.name);
-      await _plugin.zonedSchedule(
-        _wishlistBaseId + i,
-        l10n.notifSaveTitle,
-        amount,
-        _nextInstanceOfDay(w.reminderDay, 9, 0),
-        _details,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-        matchDateTimeComponents:
-            DateTimeComponents.dayOfMonthAndTime, // ulang tiap bulan
-      );
-    }
+      final granted = await _android?.areNotificationsEnabled() ?? false;
+      if (!enabled || !granted) {
+        await _plugin.cancelAll();
+        return;
+      }
+      final exact = await _android?.canScheduleExactNotifications() ?? false;
+      final mode = exact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle;
+      final now = tz.TZDateTime.now(tz.local);
+      final ids = <int>{};
+      final reminders = [...plan]..sort((a, b) => a.key.compareTo(b.key));
+      for (final spec in reminders) {
+        final next = _next(spec, now);
+        if (next == null) continue;
+        var id = _notificationId(spec.key);
+        while (!ids.add(id)) {
+          id++;
+        }
+        await _plugin.zonedSchedule(
+          id,
+          spec.title,
+          spec.message,
+          next,
+          const NotificationDetails(
+              android: AndroidNotificationDetails(
+            'moneywork_reminders',
+            'Pengingat MoneyWork',
+            channelDescription: 'Pengingat transaksi, tabungan, dan deposito',
+            importance: Importance.high,
+            priority: Priority.high,
+            visibility: NotificationVisibility.private,
+          )),
+          androidScheduleMode: mode,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          matchDateTimeComponents: spec.date != null
+              ? null
+              : spec.monthlyDay == null
+                  ? DateTimeComponents.time
+                  : DateTimeComponents.dayOfMonthAndTime,
+        );
+      }
+      for (final request in await _plugin.pendingNotificationRequests()) {
+        if (!ids.contains(request.id)) await _plugin.cancel(request.id);
+      }
+    });
   }
 
-  /// Batalkan semua notifikasi terjadwal.
-  Future<void> cancelAll() async {
-    if (kIsWeb) return;
-    await init();
-    await _plugin.cancelAll();
-  }
-
-  // --- Helper waktu ---
-
-  tz.TZDateTime _nextInstanceOfTime(int hour, int minute) {
-    final now = tz.TZDateTime.now(tz.local);
-    var scheduled =
-        tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
-    if (scheduled.isBefore(now)) {
-      scheduled = scheduled.add(const Duration(days: 1));
+  static int _notificationId(String key) {
+    if (key == 'daily') return 1000;
+    var hash = 17;
+    for (final value in key.codeUnits) {
+      hash = (31 * hash + value) & 0x3fffffff;
     }
-    return scheduled;
+    return 10000 + hash;
   }
 
-  tz.TZDateTime _nextInstanceOfDay(int day, int hour, int minute) {
-    final now = tz.TZDateTime.now(tz.local);
-    var scheduled =
-        tz.TZDateTime(tz.local, now.year, now.month, day, hour, minute);
-    if (scheduled.isBefore(now)) {
-      // Pindah ke bulan berikutnya.
-      scheduled =
-          tz.TZDateTime(tz.local, now.year, now.month + 1, day, hour, minute);
+  static tz.TZDateTime? _next(LocalReminder spec, tz.TZDateTime now) {
+    if (spec.date case final date?) {
+      final at = tz.TZDateTime(
+          tz.local, date.year, date.month, date.day, spec.hour, spec.minute);
+      return at.isAfter(now) ? at : null;
     }
-    return scheduled;
+    final monthly = spec.monthlyDay != null;
+    final day = spec.monthlyDay ?? now.day;
+    final first = tz.TZDateTime(
+        tz.local, now.year, now.month, day, spec.hour, spec.minute);
+    if (first.isAfter(now)) return first;
+    return tz.TZDateTime(tz.local, now.year, now.month + (monthly ? 1 : 0),
+        day + (monthly ? 0 : 1), spec.hour, spec.minute);
   }
-
-  static String _short(double v) =>
-      'Rp ${v.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}.')}';
 }

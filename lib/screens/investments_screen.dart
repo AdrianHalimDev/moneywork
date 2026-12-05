@@ -15,6 +15,7 @@ import '../widgets/responsive_layout.dart';
 import '../widgets/display_order_sheet.dart';
 import '../widgets/sync_indicator.dart';
 import '../widgets/display_controls.dart';
+import '../widgets/dialogs/investment_movement_dialogs.dart';
 
 /// Layar Investasi: portofolio saham/reksadana/crypto/emas dengan untung-rugi.
 class InvestmentsScreen extends ConsumerWidget {
@@ -108,7 +109,11 @@ class _Body extends ConsumerWidget {
     }
 
     final totalValue = state.totalInvestment;
-    final totalCost = state.investments.fold<double>(0, (s, i) => s + i.cost);
+    final active = state.orderedInvestments;
+    final redeemed = state.investments.where((item) => item.isRedeemed).toList()
+      ..sort(
+          (a, b) => b.deposit!.payout!.date.compareTo(a.deposit!.payout!.date));
+    final totalCost = active.fold<double>(0, (s, i) => s + i.cost);
     final totalGain = totalValue - totalCost;
     final gainPct = totalCost == 0 ? 0.0 : (totalGain / totalCost) * 100;
     final l10n = AppLocalizations.of(context)!;
@@ -156,45 +161,66 @@ class _Body extends ConsumerWidget {
                       gainPct: gainPct,
                     ),
                   const SizedBox(height: 20),
-                  Card(
-                      child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 16,
-                              children: [
-                                Text(l10n.manualAssetOrder,
-                                    style:
-                                        Theme.of(context).textTheme.titleSmall),
-                                TextButton.icon(
-                                    key: const ValueKey('reorder-assets'),
-                                    onPressed: () => showInvestmentOrderSheet(
-                                        context, state),
-                                    icon: const Icon(Icons.tune, size: 18),
-                                    label: Text(l10n.reorderAssets)),
-                              ]),
-                          const SizedBox(height: 12),
-                          if (constraints.maxWidth >= 760 &&
-                              MediaQuery.textScalerOf(context).scale(14) <= 18)
-                            _InvestmentTable(state: state)
-                          else
-                            for (final inv in state.orderedInvestments)
-                              _InvestmentTile(inv: inv),
-                          const SizedBox(height: 12),
-                          Text(l10n.assetOrderSyncHint,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant)),
-                        ]),
-                  )),
+                  if (active.isNotEmpty)
+                    Card(
+                        child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 16,
+                                children: [
+                                  Text(l10n.manualAssetOrder,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall),
+                                  TextButton.icon(
+                                      key: const ValueKey('reorder-assets'),
+                                      onPressed: () => showInvestmentOrderSheet(
+                                          context, state),
+                                      icon: const Icon(Icons.tune, size: 18),
+                                      label: Text(l10n.reorderAssets)),
+                                ]),
+                            const SizedBox(height: 12),
+                            if (constraints.maxWidth >= 760 &&
+                                MediaQuery.textScalerOf(context).scale(14) <=
+                                    18)
+                              _InvestmentTable(state: state)
+                            else
+                              for (final inv in state.orderedInvestments)
+                                _InvestmentTile(inv: inv),
+                            const SizedBox(height: 12),
+                            Text(l10n.assetOrderSyncHint,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant)),
+                          ]),
+                    )),
+                  if (redeemed.isNotEmpty)
+                    Card(
+                        child: ExpansionTile(
+                      leading: const Icon(Icons.history),
+                      title: Text(l10n.redeemedDeposits),
+                      children: [
+                        for (final item in redeemed)
+                          ListTile(
+                            title: Text(item.name),
+                            subtitle:
+                                Text(Fmt.date(item.deposit!.payout!.date)),
+                            trailing: Text(formatVisibleMoney(
+                                ref, item.deposit!.payout!.amount)),
+                            onTap: () =>
+                                showInvestmentDetails(context, item.id),
+                          ),
+                      ],
+                    )),
                 ],
               )),
     );
@@ -267,7 +293,7 @@ class _InvestmentAllocation extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final hidden = ref.watch(amountsHiddenProvider);
     final groups = <InvestmentType, double>{};
-    for (final asset in state.investments) {
+    for (final asset in state.orderedInvestments) {
       groups.update(asset.type, (value) => value + asset.marketValue,
           ifAbsent: () => asset.marketValue);
     }
@@ -371,7 +397,7 @@ class _InvestmentTile extends ConsumerWidget {
           Text(
               deposit == null
                   ? '${inv.type.label(l10n)} · $qtyLabel'
-                  : '${l10n.depositType} · ${l10n.depositMaturity} ${Fmt.date(deposit.maturityDate)}',
+                  : '${_depositListLabel(deposit, l10n)} · ${l10n.depositMaturity} ${Fmt.date(deposit.maturityDate)}',
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),
           Wrap(spacing: 12, runSpacing: 4, children: [
@@ -441,7 +467,9 @@ class _InvestmentTable extends ConsumerWidget {
                             Text(
                                 assets[i].deposit == null
                                     ? assets[i].type.label(l10n)
-                                    : '${l10n.depositType} · ${Fmt.date(assets[i].deposit!.maturityDate)}',
+                                    : '${_depositListLabel(assets[i].deposit!, l10n)} · ${Fmt.date(assets[i].deposit!.maturityDate)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodySmall),
                           ]))),
                   DataCell(
@@ -480,6 +508,19 @@ String _visibleGain(WidgetRef ref, double gain, double percentage) {
   return '$amount (${percentage > 0 ? '+' : ''}${percentage.toStringAsFixed(1)}%)';
 }
 
+String _depositModeLabel(DepositRenewalMode? mode, AppLocalizations l10n) =>
+    switch (mode) {
+      null => l10n.depositManualMode,
+      DepositRenewalMode.nonAro => 'Non-ARO',
+      DepositRenewalMode.aro => 'ARO',
+      DepositRenewalMode.aroPlus => 'ARO+',
+    };
+
+String _depositListLabel(DepositTerms deposit, AppLocalizations l10n) =>
+    deposit.renewalMode == null
+        ? l10n.depositType
+        : _depositModeLabel(deposit.renewalMode, l10n);
+
 /// Resolve the asset by ID on every update so details follow edits and prices.
 Future<void> showInvestmentDetails(BuildContext context, String investmentId) {
   return Navigator.of(context, rootNavigator: true).push<void>(
@@ -505,7 +546,7 @@ class _InvestmentDetailScreen extends ConsumerWidget {
         title: Text(l10n.focusAssetDetailsTitle),
         actions: [
           const AmountVisibilityButton(),
-          if (investment != null)
+          if (investment != null && !investment.isRedeemed)
             IconButton(
               key: const ValueKey('edit-asset-detail'),
               tooltip: l10n.editInvestment,
@@ -543,9 +584,24 @@ class _InvestmentDetailBody extends ConsumerWidget {
     final hidden = ref.watch(amountsHiddenProvider);
     final updatedAt = investment.updatedAt.toLocal();
     final deposit = investment.deposit;
+    final payout = deposit?.payout;
+    final state = ref.watch(appStateProvider).valueOrNull;
+    final recipient = state?.orderedAccounts
+        .firstWhereOrNull((account) => account.id == deposit?.payoutAccountId);
+    final payoutTransaction = state?.transactions.firstWhereOrNull(
+        (transaction) => transaction.id == payout?.transactionId);
+    final needsRecipient = payout == null &&
+        (deposit?.renewalMode == DepositRenewalMode.aro ||
+            deposit?.renewalMode == DepositRenewalMode.nonAro);
+    final interestDate = deposit?.nextEventDate;
     final now = DateTime.now();
+    final pendingAutoEntry = interestDate != null &&
+        !DateUtils.dateOnly(interestDate).isAfter(DateUtils.dateOnly(now));
     final accrued = deposit?.estimate(investment.cost, now);
-    final maturity = deposit?.estimate(investment.cost, deposit.maturityDate);
+    final maturityValue = deposit == null
+        ? null
+        : investment.cost +
+            deposit.interestDue(investment.cost, deposit.maturityDate);
     final updatedTime = MaterialLocalizations.of(context).formatTimeOfDay(
         TimeOfDay.fromDateTime(updatedAt),
         alwaysUse24HourFormat: true);
@@ -555,46 +611,88 @@ class _InvestmentDetailBody extends ConsumerWidget {
             ? '${Fmt.number(investment.lots)} ${l10n.qtyLot} '
                 '(${Fmt.number(investment.quantity)} ${l10n.qtyUnit})'
             : '${Fmt.number(investment.quantity)} ${l10n.qtyUnit}';
-    final values = deposit != null && accrued != null && maturity != null
+    final values = payout != null
         ? <(String, String)>[
             (l10n.depositPrincipal, formatVisibleMoney(ref, investment.cost)),
-            (l10n.depositStart, Fmt.date(deposit.startDate)),
-            (l10n.depositMaturity, Fmt.date(deposit.maturityDate)),
-            (l10n.depositRate, '${Fmt.number(deposit.annualRate)}%'),
-            (l10n.depositGross, formatVisibleMoney(ref, accrued.gross)),
+            (l10n.depositPayoutDate, Fmt.date(payout.date)),
             (
-              '${l10n.depositTax} (${Fmt.number(deposit.taxRate)}%)',
-              formatVisibleMoney(ref, accrued.tax)
+              l10n.investmentRealizedResult,
+              formatVisibleMoney(ref, payout.amount - investment.cost,
+                  signed: true)
             ),
-            (l10n.depositNet, formatVisibleMoney(ref, accrued.net)),
-            (l10n.depositPayout, formatVisibleMoney(ref, maturity.value)),
           ]
-        : <(String, String)>[
-            (l10n.portfolioCost, formatVisibleMoney(ref, investment.cost)),
-            (
-              l10n.profitLoss,
-              _visibleGain(ref, investment.gain, investment.gainPercent)
-            ),
-            (
-              investment.type.tradedInLots
-                  ? l10n.qtyLotLabel
-                  : l10n.qtyUnitLabel,
-              quantity
-            ),
-            (
-              investment.type.tradedInLots
-                  ? l10n.buyLotLabel
-                  : l10n.buyUnitLabel,
-              formatVisibleMoney(ref, investment.buyPrice)
-            ),
-            (
-              investment.type.tradedInLots
-                  ? l10n.nowLotLabel
-                  : l10n.nowUnitLabel,
-              formatVisibleMoney(ref, investment.currentPrice)
-            ),
-            (l10n.updatedAtLabel, '${Fmt.date(updatedAt)} · $updatedTime'),
-          ];
+        : deposit != null && accrued != null && maturityValue != null
+            ? <(String, String)>[
+                (
+                  l10n.depositPrincipal,
+                  formatVisibleMoney(ref, investment.cost)
+                ),
+                (l10n.depositStart, Fmt.date(deposit.startDate)),
+                (l10n.depositMaturity, Fmt.date(deposit.maturityDate)),
+                if (needsRecipient && recipient != null)
+                  (l10n.depositPayoutAccount, recipient.name),
+                if (deposit.renewalMode == DepositRenewalMode.aro)
+                  (
+                    l10n.depositInterestTiming,
+                    deposit.monthlyInterest
+                        ? l10n.depositInterestMonthly
+                        : l10n.depositInterestAtMaturity,
+                  ),
+                if (interestDate != null &&
+                    deposit.monthlyInterest &&
+                    !DateUtils.isSameDay(interestDate, deposit.maturityDate))
+                  (l10n.depositNextInterestDate, Fmt.date(interestDate)),
+                (l10n.depositRate, '${Fmt.number(deposit.annualRate)}%'),
+                (l10n.depositGross, formatVisibleMoney(ref, accrued.gross)),
+                (
+                  '${l10n.depositTax} (${Fmt.number(deposit.taxRate)}%)',
+                  formatVisibleMoney(ref, accrued.tax)
+                ),
+                (l10n.depositNet, formatVisibleMoney(ref, accrued.net)),
+                switch (deposit.renewalMode) {
+                  DepositRenewalMode.aro => (
+                      l10n.depositNextInterest,
+                      formatVisibleMoney(
+                          ref,
+                          deposit.interestDue(investment.cost,
+                              interestDate ?? deposit.maturityDate)),
+                    ),
+                  DepositRenewalMode.aroPlus => (
+                      l10n.depositNextPrincipal,
+                      formatVisibleMoney(ref, maturityValue),
+                    ),
+                  _ => (
+                      l10n.depositPayout,
+                      formatVisibleMoney(ref, maturityValue)
+                    ),
+                },
+              ]
+            : <(String, String)>[
+                (l10n.portfolioCost, formatVisibleMoney(ref, investment.cost)),
+                (
+                  l10n.profitLoss,
+                  _visibleGain(ref, investment.gain, investment.gainPercent)
+                ),
+                (
+                  investment.type.tradedInLots
+                      ? l10n.qtyLotLabel
+                      : l10n.qtyUnitLabel,
+                  quantity
+                ),
+                (
+                  investment.type.tradedInLots
+                      ? l10n.buyLotLabel
+                      : l10n.buyUnitLabel,
+                  formatVisibleMoney(ref, investment.buyPrice)
+                ),
+                (
+                  investment.type.tradedInLots
+                      ? l10n.nowLotLabel
+                      : l10n.nowUnitLabel,
+                  formatVisibleMoney(ref, investment.currentPrice)
+                ),
+                (l10n.updatedAtLabel, '${Fmt.date(updatedAt)} · $updatedTime'),
+              ];
     return ResponsiveCenter(
       maxWidth: 860,
       child: ListView(
@@ -615,9 +713,11 @@ class _InvestmentDetailBody extends ConsumerWidget {
                       style: theme.textTheme.headlineSmall
                           ?.copyWith(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
-                  Text(investment.ticker.trim().isEmpty
-                      ? investment.type.label(l10n)
-                      : '${investment.type.label(l10n)} · ${investment.ticker}'),
+                  Text(deposit?.renewalMode != null
+                      ? '${l10n.depositType} · ${_depositModeLabel(deposit!.renewalMode, l10n)}'
+                      : investment.ticker.trim().isEmpty
+                          ? investment.type.label(l10n)
+                          : '${investment.type.label(l10n)} · ${investment.ticker}'),
                 ],
               ),
             ),
@@ -630,11 +730,20 @@ class _InvestmentDetailBody extends ConsumerWidget {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(deposit == null ? l10n.marketValue : l10n.depositValue,
+                    Text(
+                        payout != null
+                            ? payout.isEstimated
+                                ? l10n.depositRecordedPayout
+                                : l10n.depositActualPayout
+                            : deposit == null
+                                ? l10n.marketValue
+                                : l10n.depositValue,
                         style: theme.textTheme.labelLarge
                             ?.copyWith(color: AppTheme.heroForeground)),
                     const SizedBox(height: 8),
-                    Text(formatVisibleMoney(ref, investment.marketValue),
+                    Text(
+                        formatVisibleMoney(
+                            ref, payout?.amount ?? investment.marketValue),
                         key: const ValueKey('asset-detail-market-value'),
                         style: theme.textTheme.headlineMedium?.copyWith(
                             color: AppTheme.heroForeground,
@@ -674,12 +783,147 @@ class _InvestmentDetailBody extends ConsumerWidget {
             ]);
           }),
           const SizedBox(height: 16),
-          Text(
-              deposit == null
-                  ? l10n.focusAssetValueHint
-                  : l10n.depositEstimateHint,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          if (payout == null)
+            Text(
+                deposit == null
+                    ? l10n.focusAssetValueHint
+                    : l10n.depositEstimateHint,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          if (deposit != null) ...[
+            const SizedBox(height: 16),
+            if (needsRecipient && recipient == null)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.account_balance_wallet_outlined),
+                  title: Text(l10n.depositChangePayoutAccount),
+                  subtitle: Text(l10n.depositAutoAccountNeeded),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      showInvestmentDialog(context, ref, existing: investment),
+                ),
+              )
+            else if (pendingAutoEntry)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.schedule_outlined),
+                  title: Text(l10n.depositAutoPending),
+                ),
+              ),
+            if (deposit.events.isNotEmpty) _DepositHistory(deposit: deposit),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: payout == null
+                  ? FilledButton.icon(
+                      icon: const Icon(Icons.account_balance_wallet_outlined),
+                      label: Text(l10n.redeemDeposit),
+                      onPressed: !DateUtils.dateOnly(deposit.startDate)
+                                  .isAfter(DateUtils.dateOnly(now)) &&
+                              (state?.orderedAccounts.isNotEmpty ?? false)
+                          ? () => showDepositPayoutDialog(context, investment)
+                          : null,
+                    )
+                  : Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (payoutTransaction?.investmentMovement != null)
+                          TextButton.icon(
+                            icon: const Icon(Icons.receipt_long_outlined),
+                            label: Text(l10n.detailsLabel),
+                            onPressed: () => showInvestmentMovementDetails(
+                                context, payoutTransaction!),
+                          ),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.undo),
+                          label: Text(l10n.depositUndoPayout),
+                          onPressed: () => _undoPayout(context, ref, l10n),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _undoPayout(
+      BuildContext context, WidgetRef ref, AppLocalizations l10n) async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.depositUndoPayout),
+        content: Text([
+          l10n.depositUndoPayoutHint,
+          if (investment.deposit?.renewalMode != null) l10n.depositAutoUndoHint,
+        ].join('\n\n')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(l10n.cancelButton)),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.depositUndoPayout)),
+        ],
+      ),
+    );
+    if (approved != true || !context.mounted) return;
+    try {
+      await ref
+          .read(appStateProvider.notifier)
+          .undoDepositPayout(investment.id);
+    } on StateError catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.snackFailed)));
+      }
+    }
+  }
+}
+
+class _DepositHistory extends ConsumerWidget {
+  const _DepositHistory({required this.deposit});
+
+  final DepositTerms deposit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final transactions = ref.watch(appStateProvider).valueOrNull?.transactions;
+    return Card(
+      child: ExpansionTile(
+        title: Text(l10n.depositHistory),
+        leading: const Icon(Icons.history),
+        children: [
+          for (final event in deposit.events.reversed)
+            ListTile(
+              title: Text(event.kind == DepositEventKind.renewal
+                  ? l10n.depositRenewedEvent
+                  : l10n.depositInterestEvent),
+              subtitle: Text([
+                Fmt.date(event.date),
+                if (event.isEstimated) l10n.depositAutoEstimateTag,
+                if (event.kind == DepositEventKind.renewal)
+                  '${l10n.depositPrincipal} ${formatVisibleMoney(ref, event.principalAfter)}',
+              ].join(' · ')),
+              trailing:
+                  Text(formatVisibleMoney(ref, event.interest, signed: true)),
+              onTap: event.transactionId == null
+                  ? null
+                  : () {
+                      final tx = transactions?.firstWhereOrNull(
+                          (item) => item.id == event.transactionId);
+                      if (tx?.investmentMovement != null) {
+                        showInvestmentMovementDetails(context, tx!);
+                      }
+                    },
+            ),
         ],
       ),
     );
@@ -695,6 +939,9 @@ Future<void> showInvestmentDialog(
   WidgetRef ref, {
   Investment? existing,
 }) async {
+  final current = ref.read(appStateProvider).valueOrNull;
+  final activeAccounts = current?.orderedAccounts ?? const <Account>[];
+  final previousTerms = existing?.deposit;
   final nameCtrl = TextEditingController(text: existing?.name ?? '');
   // Saham diinput dalam lot; jenis lain dalam unit/lembar.
   final qtyCtrl = TextEditingController(
@@ -720,10 +967,29 @@ Future<void> showInvestmentDialog(
       existing?.deposit?.startDate ?? DateUtils.dateOnly(DateTime.now());
   var depositMaturity =
       existing?.deposit?.maturityDate ?? _nextDepositMonth(depositStart);
+  var renewalMode = previousTerms?.renewalMode;
+  var payoutAccountId = activeAccounts
+      .firstWhereOrNull(
+          (account) => account.id == previousTerms?.payoutAccountId)
+      ?.id;
+  var monthlyInterest = previousTerms?.monthlyInterest ?? false;
+  var tenorEdited = previousTerms?.tenorMonths != null;
+  final tenorCtrl = TextEditingController(
+    text: (previousTerms?.tenorMonths ??
+            _depositTermMonths(depositStart, depositMaturity))
+        .toString(),
+  );
   var type = existing?.type ?? InvestmentType.stock;
   var fetching = false;
   var saving = false;
   final isEdit = existing != null;
+  final hasDepositEvents = previousTerms?.events.isNotEmpty ?? false;
+  final hasTradeHistory = isEdit &&
+      (current?.transactions.any(
+            (tx) => tx.investmentMovement?.investmentId == existing.id,
+          ) ??
+          false);
+  final hasHistory = hasTradeHistory || hasDepositEvents;
   final formKey = GlobalKey<FormState>();
 
   await showModalBottomSheet<void>(
@@ -734,6 +1000,10 @@ Future<void> showInvestmentDialog(
       builder: (context, setState) {
         final l10n = AppLocalizations.of(context)!;
         final isDeposit = type == InvestmentType.deposit;
+        final renews = renewalMode == DepositRenewalMode.aro ||
+            renewalMode == DepositRenewalMode.aroPlus;
+        final receivesCash = renewalMode == DepositRenewalMode.nonAro ||
+            renewalMode == DepositRenewalMode.aro;
         Future<void> pickDepositDate({required bool start}) async {
           final date = await showDatePicker(
             context: context,
@@ -754,6 +1024,10 @@ Future<void> showInvestmentDialog(
               }
             } else {
               depositMaturity = date;
+            }
+            if (!tenorEdited) {
+              tenorCtrl.text =
+                  _depositTermMonths(depositStart, depositMaturity).toString();
             }
           });
         }
@@ -801,13 +1075,15 @@ Future<void> showInvestmentDialog(
                                     overflow: TextOverflow.ellipsis)),
                           ])),
                   ],
-                  onChanged:
-                      saving ? null : (v) => setState(() => type = v ?? type),
+                  onChanged: saving || hasHistory
+                      ? null
+                      : (v) => setState(() => type = v ?? type),
                 ),
                 if (isDeposit) ...[
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: depositPrincipal,
+                    readOnly: hasHistory,
                     keyboardType: TextInputType.number,
                     inputFormatters: [ThousandsInputFormatter()],
                     decoration: InputDecoration(
@@ -844,15 +1120,17 @@ Future<void> showInvestmentDialog(
                   ],
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     OutlinedButton.icon(
-                      onPressed:
-                          saving ? null : () => pickDepositDate(start: true),
+                      onPressed: saving || hasDepositEvents
+                          ? null
+                          : () => pickDepositDate(start: true),
                       icon: const Icon(Icons.event_outlined),
                       label: Text(
                           '${l10n.depositStart} · ${Fmt.date(depositStart)}'),
                     ),
                     OutlinedButton.icon(
-                      onPressed:
-                          saving ? null : () => pickDepositDate(start: false),
+                      onPressed: saving || hasDepositEvents
+                          ? null
+                          : () => pickDepositDate(start: false),
                       icon: const Icon(Icons.event_available_outlined),
                       label: Text(
                           '${l10n.depositMaturity} · ${Fmt.date(depositMaturity)}'),
@@ -861,6 +1139,104 @@ Future<void> showInvestmentDialog(
                   const SizedBox(height: 8),
                   Text(l10n.depositTaxHint,
                       style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('deposit-renewal-mode'),
+                    initialValue: renewalMode?.name ?? 'manual',
+                    isExpanded: true,
+                    decoration:
+                        InputDecoration(labelText: l10n.depositRenewalMode),
+                    items: [
+                      DropdownMenuItem(
+                          value: 'manual', child: Text(l10n.depositManualMode)),
+                      for (final mode in DepositRenewalMode.values)
+                        DropdownMenuItem(
+                            value: mode.name,
+                            child: Text(_depositModeLabel(mode, l10n))),
+                    ],
+                    onChanged: saving
+                        ? null
+                        : (value) => setState(() => renewalMode =
+                            value == null || value == 'manual'
+                                ? null
+                                : DepositRenewalMode.values.byName(value)),
+                  ),
+                  if (renewalMode != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      switch (renewalMode!) {
+                        DepositRenewalMode.nonAro => l10n.depositNonAroHint,
+                        DepositRenewalMode.aro => l10n.depositAroHint,
+                        DepositRenewalMode.aroPlus => l10n.depositAroPlusHint,
+                      },
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (receivesCash) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        key: const ValueKey('deposit-payout-account'),
+                        initialValue: payoutAccountId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                            labelText: l10n.depositPayoutAccount),
+                        items: [
+                          for (final account in activeAccounts)
+                            DropdownMenuItem(
+                                value: account.id,
+                                child: Text(account.name,
+                                    overflow: TextOverflow.ellipsis)),
+                        ],
+                        validator: (value) => value == null
+                            ? l10n.depositPickPayoutAccount
+                            : null,
+                        onChanged: saving
+                            ? null
+                            : (value) =>
+                                setState(() => payoutAccountId = value),
+                      ),
+                    ],
+                    if (renews) ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: tenorCtrl,
+                        decoration: InputDecoration(
+                            labelText: l10n.depositRenewalTenor),
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) => tenorEdited = true,
+                        validator: (value) {
+                          final months = int.tryParse(value?.trim() ?? '');
+                          return months == null || months < 1
+                              ? l10n.invalidNumber
+                              : null;
+                        },
+                      ),
+                    ],
+                    if (renewalMode == DepositRenewalMode.aro) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<bool>(
+                        key: const ValueKey('deposit-interest-timing'),
+                        initialValue: monthlyInterest,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                            labelText: l10n.depositInterestTiming),
+                        items: [
+                          DropdownMenuItem(
+                              value: false,
+                              child: Text(l10n.depositInterestAtMaturity)),
+                          DropdownMenuItem(
+                              value: true,
+                              child: Text(l10n.depositInterestMonthly)),
+                        ],
+                        onChanged: saving
+                            ? null
+                            : (value) => setState(
+                                () => monthlyInterest = value ?? false),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Text(l10n.depositAutoRecordHint,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ],
                 ] else ...[
                   // Ticker untuk harga otomatis (crypto & saham).
                   if (type == InvestmentType.crypto ||
@@ -887,6 +1263,7 @@ Future<void> showInvestmentDialog(
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: qtyCtrl,
+                    readOnly: hasTradeHistory,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
@@ -905,6 +1282,7 @@ Future<void> showInvestmentDialog(
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: buyCtrl,
+                    readOnly: hasTradeHistory,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
@@ -988,7 +1366,7 @@ Future<void> showInvestmentDialog(
                   spacing: 12,
                   runSpacing: 8,
                   children: [
-                    if (isEdit)
+                    if (isEdit && !hasHistory)
                       TextButton.icon(
                         onPressed: saving
                             ? null
@@ -1017,6 +1395,19 @@ Future<void> showInvestmentDialog(
                                           _depositPercent(depositRate.text)!,
                                       taxRate:
                                           _depositPercent(depositTax.text)!,
+                                      renewalMode: renewalMode,
+                                      payoutAccountId:
+                                          receivesCash ? payoutAccountId : null,
+                                      tenorMonths: renews
+                                          ? int.parse(tenorCtrl.text.trim())
+                                          : null,
+                                      monthlyInterest: renewalMode ==
+                                              DepositRenewalMode.aro &&
+                                          monthlyInterest,
+                                      renewalDay: hasDepositEvents
+                                          ? previousTerms?.renewalDay
+                                          : null,
+                                      events: previousTerms?.events ?? const [],
                                     )
                                   : null;
                               if (terms?.isValid == false) return;
@@ -1024,15 +1415,21 @@ Future<void> showInvestmentDialog(
                                   ? 1.0
                                   : double.parse(qtyCtrl.text.trim());
                               // Saham diinput dalam lot; simpan sebagai lembar.
-                              final qty = type.tradedInLots
-                                  ? qtyInput * sharesPerLot
-                                  : qtyInput;
-                              final buy = isDeposit
-                                  ? Fmt.tryParseInput(depositPrincipal.text)!
-                                  : double.parse(buyCtrl.text.trim());
-                              final now =
-                                  terms?.estimate(buy, DateTime.now()).value ??
-                                      double.parse(nowCtrl.text.trim());
+                              final qty = hasTradeHistory
+                                  ? existing.quantity
+                                  : type.tradedInLots
+                                      ? qtyInput * sharesPerLot
+                                      : qtyInput;
+                              final buy = hasHistory && existing != null
+                                  ? existing.buyPrice
+                                  : isDeposit
+                                      ? Fmt.tryParseInput(
+                                          depositPrincipal.text)!
+                                      : double.parse(buyCtrl.text.trim());
+                              final now = terms == null
+                                  ? double.parse(nowCtrl.text.trim())
+                                  : buy +
+                                      terms.interestDue(buy, DateTime.now());
                               final ticker =
                                   isDeposit ? '' : tickerCtrl.text.trim();
                               final ctrl = ref.read(appStateProvider.notifier);
@@ -1084,6 +1481,12 @@ Future<void> showInvestmentDialog(
 double? _depositPercent(String text) =>
     double.tryParse(text.trim().replaceAll(',', '.'));
 
+int _depositTermMonths(DateTime start, DateTime maturity) {
+  final months =
+      (maturity.year - start.year) * 12 + maturity.month - start.month;
+  return months < 1 ? 1 : months;
+}
+
 DateTime _nextDepositMonth(DateTime date) {
   final next = DateTime(date.year, date.month + 1);
   final lastDay = DateUtils.getDaysInMonth(next.year, next.month);
@@ -1128,6 +1531,10 @@ Future<void> showStockTradeDialog(
   final tickerCtrl = TextEditingController();
   final lotCtrl = TextEditingController();
   final priceCtrl = TextEditingController();
+  final feeAmountCtrl = TextEditingController();
+  final feePercentCtrl = TextEditingController();
+  var feeIsPercent = false;
+  var saving = false;
   final formKey = GlobalKey<FormState>();
 
   await showModalBottomSheet<void>(
@@ -1143,7 +1550,17 @@ Future<void> showStockTradeDialog(
             : stocks.where((s) => s.id == stockId).firstOrNull;
         final lots = double.tryParse(lotCtrl.text.trim()) ?? 0;
         final price = double.tryParse(priceCtrl.text.trim()) ?? 0;
-        final total = lots * sharesPerLot * price;
+        final gross = lots * sharesPerLot * price;
+        final feeInput =
+            feeIsPercent ? feePercentCtrl.text : feeAmountCtrl.text;
+        final feeValue = (feeIsPercent
+                ? _depositPercent(feeInput)
+                : Fmt.tryParseInput(feeInput)) ??
+            0;
+        final fee = feeIsPercent && gross.isFinite && feeValue.isFinite
+            ? (gross * (feeValue / 100)).roundToDouble()
+            : feeValue;
+        final total = isBuy ? gross + fee : gross - fee;
 
         return SingleChildScrollView(
           padding: EdgeInsets.only(
@@ -1167,13 +1584,17 @@ Future<void> showStockTradeDialog(
                     ButtonSegment(value: false, label: Text(l10n.sellLabel)),
                   ],
                   selected: {isBuy},
-                  onSelectionChanged: (s) => setState(() {
-                    isBuy = s.first;
-                    // Saat pindah ke jual, pastikan ada saham terpilih.
-                    if (!isBuy && stockId == null && stocks.isNotEmpty) {
-                      stockId = stocks.first.id;
-                    }
-                  }),
+                  onSelectionChanged: saving
+                      ? null
+                      : (s) => setState(() {
+                            isBuy = s.first;
+                            // Saat pindah ke jual, pastikan ada saham terpilih.
+                            if (!isBuy &&
+                                stockId == null &&
+                                stocks.isNotEmpty) {
+                              stockId = stocks.first.id;
+                            }
+                          }),
                 ),
                 const SizedBox(height: 16),
                 // Pilih saham (untuk jual: wajib; untuk beli: bisa baru).
@@ -1254,7 +1675,9 @@ Future<void> showStockTradeDialog(
                         onChanged: (_) => setState(() {}),
                         validator: (v) {
                           final n = double.tryParse((v ?? '').trim());
-                          if (n == null || n <= 0) return l10n.invalidNumber;
+                          if (n == null || !n.isFinite || n <= 0) {
+                            return l10n.invalidNumber;
+                          }
                           if (!isBuy &&
                               selectedStock != null &&
                               n > selectedStock.lots) {
@@ -1276,7 +1699,12 @@ Future<void> showStockTradeDialog(
                         onChanged: (_) => setState(() {}),
                         validator: (v) {
                           final n = double.tryParse((v ?? '').trim());
-                          if (n == null || n <= 0) return l10n.invalidNumber;
+                          if (n == null ||
+                              !n.isFinite ||
+                              n <= 0 ||
+                              !gross.isFinite) {
+                            return l10n.invalidNumber;
+                          }
                           return null;
                         },
                       ),
@@ -1284,6 +1712,56 @@ Future<void> showStockTradeDialog(
                   ],
                 ),
                 const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(
+                    child: TextFormField(
+                      key: ValueKey(feeIsPercent),
+                      controller: feeIsPercent ? feePercentCtrl : feeAmountCtrl,
+                      keyboardType: TextInputType.numberWithOptions(
+                          decimal: feeIsPercent),
+                      enabled: !saving,
+                      inputFormatters:
+                          feeIsPercent ? null : [ThousandsInputFormatter()],
+                      decoration:
+                          InputDecoration(labelText: l10n.tradeBrokerFee),
+                      onChanged: (_) => setState(() {}),
+                      validator: (value) {
+                        final input = value?.trim() ?? '';
+                        if (input.isEmpty) return null;
+                        final number = feeIsPercent
+                            ? _depositPercent(input)
+                            : Fmt.tryParseInput(input);
+                        if (number == null ||
+                            !number.isFinite ||
+                            number < 0 ||
+                            (feeIsPercent && number > 100) ||
+                            !total.isFinite ||
+                            (!isBuy && fee >= gross)) {
+                          return l10n.invalidNumber;
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('Rp')),
+                      ButtonSegment(value: true, label: Text('%')),
+                    ],
+                    selected: {feeIsPercent},
+                    onSelectionChanged: saving
+                        ? null
+                        : (selection) =>
+                            setState(() => feeIsPercent = selection.first),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                Text(
+                    '${l10n.tradeGrossAmount} · ${Fmt.rupiah(gross.isFinite ? gross : 0)}'),
+                if (fee > 0 && fee.isFinite)
+                  Text('${l10n.tradeBrokerFee} · ${Fmt.rupiah(fee)}'),
+                const SizedBox(height: 8),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
@@ -1300,7 +1778,7 @@ Future<void> showStockTradeDialog(
                     runSpacing: 8,
                     children: [
                       Text(isBuy ? l10n.totalPayLabel : l10n.totalReceiveLabel),
-                      Text(Fmt.rupiah(total),
+                      Text(Fmt.rupiah(total.isFinite ? total : 0),
                           style: TextStyle(
                               fontWeight: FontWeight.bold,
                               color: isBuy
@@ -1313,39 +1791,63 @@ Future<void> showStockTradeDialog(
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: () async {
-                      if (!formKey.currentState!.validate()) return;
-                      if (!isBuy && stockId == null) return;
-                      final messenger = ScaffoldMessenger.of(context);
-                      final navigator = Navigator.of(context);
-                      final ctrl = ref.read(appStateProvider.notifier);
-                      final lotsVal = double.parse(lotCtrl.text.trim());
-                      final priceVal = double.parse(priceCtrl.text.trim());
-                      final error = isBuy
-                          ? await ctrl.buyStock(
-                              investmentId: stockId,
-                              name: nameCtrl.text.trim(),
-                              ticker: tickerCtrl.text.trim(),
-                              rdnAccountId: rdnId,
-                              lots: lotsVal,
-                              pricePerShare: priceVal,
-                            )
-                          : await ctrl.sellStock(
-                              investmentId: stockId!,
-                              rdnAccountId: rdnId,
-                              lots: lotsVal,
-                              pricePerShare: priceVal,
-                            );
-                      if (error != null) {
-                        messenger.showSnackBar(SnackBar(content: Text(error)));
-                        return;
-                      }
-                      navigator.pop();
-                      messenger.showSnackBar(SnackBar(
-                          content: Text(isBuy
-                              ? l10n.snackBuySuccess
-                              : l10n.snackSellSuccess)));
-                    },
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            if (!formKey.currentState!.validate()) return;
+                            if (!isBuy && stockId == null) return;
+                            final messenger = ScaffoldMessenger.of(context);
+                            final navigator = Navigator.of(context);
+                            final ctrl = ref.read(appStateProvider.notifier);
+                            final lotsVal = double.parse(lotCtrl.text.trim());
+                            final priceVal =
+                                double.parse(priceCtrl.text.trim());
+                            final String? error;
+                            setState(() => saving = true);
+                            try {
+                              error = isBuy
+                                  ? await ctrl.buyStock(
+                                      investmentId: stockId,
+                                      name: nameCtrl.text.trim(),
+                                      ticker: tickerCtrl.text.trim(),
+                                      rdnAccountId: rdnId,
+                                      lots: lotsVal,
+                                      pricePerShare: priceVal,
+                                      brokerFee: fee,
+                                    )
+                                  : await ctrl.sellStock(
+                                      investmentId: stockId!,
+                                      rdnAccountId: rdnId,
+                                      lots: lotsVal,
+                                      pricePerShare: priceVal,
+                                      brokerFee: fee,
+                                    );
+                            } on StateError catch (failure) {
+                              if (!context.mounted) return;
+                              messenger.showSnackBar(
+                                  SnackBar(content: Text(failure.message)));
+                              setState(() => saving = false);
+                              return;
+                            } catch (_) {
+                              if (!context.mounted) return;
+                              messenger.showSnackBar(
+                                  SnackBar(content: Text(l10n.snackFailed)));
+                              setState(() => saving = false);
+                              return;
+                            }
+                            if (!context.mounted) return;
+                            if (error != null) {
+                              messenger
+                                  .showSnackBar(SnackBar(content: Text(error)));
+                              setState(() => saving = false);
+                              return;
+                            }
+                            navigator.pop();
+                            messenger.showSnackBar(SnackBar(
+                                content: Text(isBuy
+                                    ? l10n.snackBuySuccess
+                                    : l10n.snackSellSuccess)));
+                          },
                     child: Text(isBuy ? l10n.buyLabel : l10n.sellLabel),
                   ),
                 ),

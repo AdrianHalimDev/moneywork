@@ -60,7 +60,7 @@ void main() {
             const SyncStatus(SyncPhase.pending,
                 message: 'cache', savedOnDevice: true),
             l10n),
-        l10n.focusDevicePending);
+        l10n.syncOfflineCopy);
   });
 
   test('error labels never claim unsaved changes are stored', () {

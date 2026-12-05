@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:moneywork/l10n/app_localizations.dart';
 
 import '../models/transaction.dart';
+import '../models/investment.dart';
 import '../models/wishlist_item.dart';
 
 /// Tingkat kepentingan pengingat (mempengaruhi warna banner).
@@ -56,6 +57,7 @@ class Reminders {
   static List<Reminder> build({
     required List<Transaction> transactions,
     required List<WishlistItem> wishlist,
+    List<Investment> investments = const [],
     required DateTime now,
     required AppLocalizations l10n,
   }) {
@@ -75,7 +77,8 @@ class Reminders {
     final savingTargets = wishlist
         .where((w) => !w.purchased && w.hasSavingPlan && w.remainingToSave > 0)
         .toList();
-    if (receivedSalaryThisMonth(transactions, now) && savingTargets.isNotEmpty) {
+    if (receivedSalaryThisMonth(transactions, now) &&
+        savingTargets.isNotEmpty) {
       final names = savingTargets.map((w) => w.name).take(3).join(', ');
       list.add(Reminder(
         id: 'salary-save',
@@ -97,6 +100,22 @@ class Reminders {
           level: ReminderLevel.info,
         ));
       }
+    }
+
+    final today = DateTime(now.year, now.month, now.day);
+    for (final investment in investments) {
+      final deposit = investment.deposit;
+      if (deposit == null || investment.isRedeemed) continue;
+      final maturity = deposit.maturityDate;
+      if (DateTime(maturity.year, maturity.month, maturity.day)
+          .isAfter(today)) {
+        continue;
+      }
+      list.add(Reminder(
+        id: 'deposit-${investment.id}',
+        title: l10n.depositReminderTitle,
+        message: l10n.depositReminderBody(investment.name),
+      ));
     }
 
     return list;

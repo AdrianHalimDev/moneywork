@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:moneywork/l10n/app_localizations.dart';
@@ -18,7 +20,9 @@ import 'screens/complete_account_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/security_upgrade_screen.dart';
 import 'screens/unlock_screen.dart';
-import 'services/notification_service.dart';
+import 'services/web_update_service.dart';
+import 'widgets/reminders_host.dart';
+import 'widgets/sync_on_resume.dart';
 import 'widgets/update_checker.dart';
 import 'widgets/quick_action_host.dart';
 
@@ -45,8 +49,8 @@ Future<void> main() async {
       options: DefaultFirebaseOptions.currentPlatform,
     );
   }
-  // Siapkan notifikasi lokal (no-op di web).
-  await NotificationService.instance.init();
+  // Platform services must not delay access to saved finance data.
+  unawaited(WebUpdateService.instance.running);
   runApp(const ProviderScope(child: MoneyWorkApp()));
 }
 
@@ -94,7 +98,12 @@ class _AuthGate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!useFirebase) {
-      return QuickActionHost(navigatorKey: navigatorKey, child: child);
+      return RemindersHost(
+        uid: 'local',
+        child: SyncOnResume(
+          child: QuickActionHost(navigatorKey: navigatorKey, child: child),
+        ),
+      );
     }
 
     final auth = ref.watch(authStateProvider);
@@ -111,10 +120,14 @@ class _AuthGate extends ConsumerWidget {
       ),
       data: (user) {
         if (user == null) {
-          return Navigator(
-            key: const ValueKey('nav-login'),
-            onGenerateRoute: (_) =>
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
+          return RemindersHost(
+            key: const ValueKey('signed-out-reminders'),
+            uid: null,
+            child: Navigator(
+              key: const ValueKey('nav-login'),
+              onGenerateRoute: (_) =>
+                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+            ),
           );
         }
         // Akun Google yang belum punya kata sandi wajib melengkapi dulu.
@@ -182,9 +195,15 @@ class _SecurityGate extends ConsumerWidget {
             // Pengguna sudah masuk penuh & kunci siap: bungkus aplikasi
             // dengan pengecek update OTA.
             return UpdateChecker(
-                key: const ValueKey('nav-main'),
-                child:
-                    QuickActionHost(navigatorKey: navigatorKey, child: child));
+              key: const ValueKey('nav-main'),
+              child: RemindersHost(
+                uid: uid,
+                child: SyncOnResume(
+                  child:
+                      QuickActionHost(navigatorKey: navigatorKey, child: child),
+                ),
+              ),
+            );
         }
       },
     );

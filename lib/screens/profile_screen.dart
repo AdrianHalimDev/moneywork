@@ -11,6 +11,7 @@ import '../firebase/firebase_config.dart';
 import '../firebase/key_manager.dart';
 import '../services/notification_service.dart';
 import '../services/update_service.dart';
+import '../services/web_update_service.dart';
 import '../widgets/common.dart';
 import '../widgets/update_checker.dart';
 
@@ -40,11 +41,13 @@ class ProfileScreen extends ConsumerWidget {
           _LocaleTile(
               current:
                   ref.watch(appStateProvider).valueOrNull?.locale ?? 'system'),
-          if (!kIsWeb) ...[
+          if (ref.watch(notificationServiceProvider).supported) ...[
             _SectionLabel(AppLocalizations.of(context)!.sectionReminders),
-            const _NotificationTile(),
+            _NotificationTile(user?.uid ?? 'local'),
+          ],
+          if (kIsWeb || ref.watch(updateServiceProvider).supported) ...[
             _SectionLabel(AppLocalizations.of(context)!.sectionApp),
-            const _CheckUpdateTile(),
+            if (kIsWeb) const _WebUpdateTile() else const _CheckUpdateTile(),
           ],
           if (isCloud) ...[
             _SectionLabel(AppLocalizations.of(context)!.sectionAccount),
@@ -268,57 +271,46 @@ class _LocaleTile extends ConsumerWidget {
 
 /// Toggle pengingat lokal: minta izin & jadwalkan reminder harian + wishlist.
 class _NotificationTile extends ConsumerStatefulWidget {
-  const _NotificationTile();
+  const _NotificationTile(this.uid);
+  final String uid;
 
   @override
   ConsumerState<_NotificationTile> createState() => _NotificationTileState();
 }
 
 class _NotificationTileState extends ConsumerState<_NotificationTile> {
-  bool _enabled = false;
   bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _refresh();
-  }
-
-  Future<void> _refresh() async {
-    final on = await NotificationService.instance.isEnabled();
-    if (mounted) setState(() => _enabled = on);
-  }
 
   Future<void> _toggle(bool value) async {
     setState(() => _busy = true);
-    final svc = NotificationService.instance;
+    final service = ref.read(notificationServiceProvider);
+    final preference = ref.read(remindersEnabledProvider(widget.uid).notifier);
     final messenger = ScaffoldMessenger.of(context);
     final l10n = AppLocalizations.of(context)!;
-    final state = ref.read(appStateProvider).valueOrNull;
-    if (value) {
-      final granted = await svc.requestPermissions();
-      if (!mounted) return;
-      if (granted) {
-        await svc.scheduleDailyReminder(
-          l10n,
-          hour: state?.reminderHour ?? 20,
-          minute: state?.reminderMinute ?? 0,
-        );
-        await svc.scheduleWishlistReminders(state?.wishlist ?? const [], l10n);
-        if (!mounted) return;
-        messenger
-            .showSnackBar(SnackBar(content: Text(l10n.reminderActiveDesc)));
-      } else {
-        messenger
-            .showSnackBar(SnackBar(content: Text(l10n.reminderNoPermission)));
+    try {
+      if (value && !await service.requestPermissions()) {
+        if (mounted) {
+          messenger
+              .showSnackBar(SnackBar(content: Text(l10n.reminderNoPermission)));
+        }
+        return;
       }
-    } else {
-      await svc.cancelAll();
-      if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text(l10n.reminderDisabled)));
+      if (mounted) {
+        await preference.setEnabled(value);
+        if (mounted) {
+          messenger.showSnackBar(SnackBar(
+              content: Text(
+                  value ? l10n.reminderActiveDesc : l10n.reminderDisabled)));
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        messenger
+            .showSnackBar(SnackBar(content: Text(l10n.reminderSaveFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    await _refresh();
-    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _pickTime() async {
@@ -337,14 +329,10 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
     final messenger = ScaffoldMessenger.of(context);
     final l10n = AppLocalizations.of(context)!;
     final label = picked.format(context);
-    // Simpan & jadwalkan ulang dengan jam baru.
     await ref
         .read(appStateProvider.notifier)
         .setReminderTime(picked.hour, picked.minute);
-    await NotificationService.instance
-        .scheduleDailyReminder(l10n, hour: picked.hour, minute: picked.minute);
     if (mounted) {
-      setState(() {});
       messenger.showSnackBar(
           SnackBar(content: Text(l10n.reminderDailySetTo(label))));
     }
@@ -352,6 +340,7 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
 
   @override
   Widget build(BuildContext context) {
+    final enabled = ref.watch(remindersEnabledProvider(widget.uid));
     final state = ref.watch(appStateProvider).valueOrNull;
     final time = TimeOfDay(
       hour: state?.reminderHour ?? 20,
@@ -363,10 +352,10 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
           secondary: const Icon(Icons.notifications_active_outlined),
           title: Text(AppLocalizations.of(context)!.reminderTitle),
           subtitle: Text(AppLocalizations.of(context)!.reminderSubtitle),
-          value: _enabled,
-          onChanged: _busy ? null : _toggle,
+          value: enabled.valueOrNull ?? false,
+          onChanged: _busy || enabled.isLoading ? null : _toggle,
         ),
-        if (_enabled)
+        if (enabled.valueOrNull == true)
           ListTile(
             leading: const Icon(Icons.schedule_outlined),
             title: Text(AppLocalizations.of(context)!.reminderTimeTitle),
@@ -376,6 +365,99 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
             onTap: _busy ? null : _pickTime,
           ),
       ],
+    );
+  }
+}
+
+class _WebUpdateTile extends ConsumerStatefulWidget {
+  const _WebUpdateTile();
+
+  @override
+  ConsumerState<_WebUpdateTile> createState() => _WebUpdateTileState();
+}
+
+class _WebUpdateTileState extends ConsumerState<_WebUpdateTile> {
+  bool _busy = false;
+
+  bool get _canReload =>
+      ref.read(syncStatusProvider).phase == SyncPhase.synced &&
+      ref.read(appStateProvider.notifier).canReloadSafely;
+
+  Future<void> _check() async {
+    final route = ModalRoute.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final web = WebUpdateService.instance;
+    setState(() => _busy = true);
+    try {
+      final update = await web.check();
+      if (!mounted || route?.isCurrent != true) return;
+      if (update == null) {
+        messenger
+            .showSnackBar(SnackBar(content: Text(l10n.alreadyLatestVersion)));
+        return;
+      }
+      if (!_canReload) {
+        messenger
+            .showSnackBar(SnackBar(content: Text(l10n.webUpdateWaitForSync)));
+        return;
+      }
+      final reload = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.updateVersion(update.label)),
+          content: Text(l10n.webUpdateReloadConfirm),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(
+                  MaterialLocalizations.of(dialogContext).cancelButtonLabel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.webUpdateReload),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || route?.isCurrent != true || reload != true) return;
+      if (_canReload) {
+        web.reload();
+      } else {
+        messenger
+            .showSnackBar(SnackBar(content: Text(l10n.webUpdateWaitForSync)));
+      }
+    } catch (_) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.updateCheckFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return ListTile(
+      leading: _busy
+          ? const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.system_update_outlined),
+      title: Text(l10n.updateCheck),
+      subtitle: FutureBuilder<WebBuild?>(
+        future: WebUpdateService.instance.running,
+        builder: (_, snapshot) {
+          final running = snapshot.data;
+          return Text(running == null
+              ? l10n.webUpdateCheckDesc
+              : l10n.webUpdateCurrent(running.label));
+        },
+      ),
+      onTap: _busy ? null : _check,
     );
   }
 }

@@ -34,8 +34,16 @@ class AppState {
   final List<Account> accounts;
   final List<String> accountOrder;
 
+  Iterable<Account> get activeAccounts => accounts.where((a) => !a.archived);
+
+  List<Account> get orderedAccounts =>
+      List.unmodifiable(orderedAllAccounts.where((a) => !a.archived));
+
+  List<Account> get archivedAccounts =>
+      List.unmodifiable(orderedAllAccounts.where((a) => a.archived));
+
   /// Preferensi tampilan berdasarkan ID; rekening baru ditambahkan di akhir.
-  List<Account> get orderedAccounts {
+  List<Account> get orderedAllAccounts {
     final remaining = {for (final account in accounts) account.id: account};
     return List.unmodifiable([
       for (final id in accountOrder)
@@ -43,6 +51,25 @@ class AppState {
       ...remaining.values,
     ]);
   }
+
+  Iterable<RecurringTransaction> activeRecurringForAccount(String id) =>
+      recurring.where(
+          (r) => r.enabled && (r.accountId == id || r.toAccountId == id));
+
+  bool canDeleteAccount(Account account) =>
+      account.hasZeroBalance &&
+      !transactions.any(
+          (t) => t.accountId == account.id || t.toAccountId == account.id) &&
+      !recurring.any(
+          (r) => r.accountId == account.id || r.toAccountId == account.id) &&
+      !wishlist.any((w) => w.savingAccountId == account.id) &&
+      !investments.any((item) =>
+          !item.isRedeemed &&
+          item.deposit?.renewalMode != null &&
+          item.deposit?.payoutAccountId == account.id);
+
+  bool usesArchivedAccount(Transaction tx) => accounts.any(
+      (a) => a.archived && (a.id == tx.accountId || a.id == tx.toAccountId));
 
   final List<Transaction> transactions;
   final List<Investment> investments;
@@ -52,7 +79,10 @@ class AppState {
 
   /// Abaikan ID yang dihapus/duplikat, lalu tampilkan aset baru di akhir.
   List<Investment> get orderedInvestments {
-    final remaining = {for (final item in investments) item.id: item};
+    final remaining = {
+      for (final item in investments)
+        if (!item.isRedeemed) item.id: item,
+    };
     return List.unmodifiable([
       for (final id in investmentOrder)
         if (remaining.containsKey(id)) remaining.remove(id)!,
@@ -88,8 +118,8 @@ class AppState {
 
   // --- Ringkasan kekayaan bersih ---
 
-  /// Total saldo seluruh akun (kas + bank + e-wallet).
-  double get totalCash => accounts.fold(0, (sum, a) => sum + a.balance);
+  /// Total saldo rekening aktif.
+  double get totalCash => activeAccounts.fold(0, (sum, a) => sum + a.balance);
 
   /// Total nilai pasar seluruh investasi.
   double get totalInvestment =>

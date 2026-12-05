@@ -512,6 +512,7 @@ class _CardPurchaseDialog extends ConsumerStatefulWidget {
 
 class _CardPurchaseDialogState extends _CardFormState<_CardPurchaseDialog> {
   late final _merchant = TextEditingController(text: widget.original?.merchant);
+  late final _category = TextEditingController(text: widget.original?.category);
   late final _amount = TextEditingController(
       text: Fmt.groupInput(widget.original?.principal.toDouble() ?? 0));
   late DateTime _date =
@@ -532,6 +533,7 @@ class _CardPurchaseDialogState extends _CardFormState<_CardPurchaseDialog> {
   @override
   void dispose() {
     _merchant.dispose();
+    _category.dispose();
     _amount.dispose();
     _term.dispose();
     _previouslyPaid.dispose();
@@ -587,6 +589,16 @@ class _CardPurchaseDialogState extends _CardFormState<_CardPurchaseDialog> {
           validator: (value) => value == null || value.trim().isEmpty
               ? l10n.validationRequired
               : null,
+        ),
+        TextFormField(
+          controller: _category,
+          enabled: enabled,
+          maxLength: 80,
+          decoration: InputDecoration(
+            labelText: l10n.reportCardCategoryOptional,
+            hintText: l10n.creditCards,
+            counterText: '',
+          ),
         ),
         if (canChangeAmountAndDate)
           moneyField(
@@ -653,6 +665,7 @@ class _CardPurchaseDialogState extends _CardFormState<_CardPurchaseDialog> {
                 physicalCardId: _physicalId,
                 original: original,
                 merchant: _merchant.text,
+                category: _category.text,
                 amount: canChangeAmountAndDate
                     ? Fmt.tryParseInput(_amount.text)!.toInt()
                     : original!.principal,

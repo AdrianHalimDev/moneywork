@@ -152,6 +152,7 @@ class CardPurchase {
     this.paidBeforeTracking = 0,
     this.postingDate,
     this.physicalCardId,
+    this.category = '',
   }) : regularBill = regularBill ?? firstBill;
 
   final String id;
@@ -167,6 +168,7 @@ class CardPurchase {
   final int paidBeforeTracking;
   final DateTime? postingDate;
   final String? physicalCardId;
+  final String category;
 
   DateTime get bookedOn => postingDate ?? date;
   int get total => principal + fee;
@@ -219,7 +221,8 @@ class CardPurchase {
           installmentAmount: installmentAmount,
           paidBeforeTracking: paidBeforeTracking,
           postingDate: postingDate,
-          physicalCardId: physicalCardId);
+          physicalCardId: physicalCardId,
+          category: category);
 
   CardPurchase withPhysicalCard(String id) => CardPurchase(
         id: this.id,
@@ -235,6 +238,7 @@ class CardPurchase {
         paidBeforeTracking: paidBeforeTracking,
         postingDate: postingDate,
         physicalCardId: id,
+        category: category,
       );
 
   Map<String, dynamic> toJson() => {
@@ -251,6 +255,7 @@ class CardPurchase {
         if (paidBeforeTracking > 0) 'paidBeforeTracking': paidBeforeTracking,
         if (postingDate != null) 'postingDate': postingDate!.toIso8601String(),
         if (physicalCardId != null) 'physicalCardId': physicalCardId,
+        if (category.isNotEmpty) 'category': category,
       };
 
   factory CardPurchase.fromJson(Map<String, dynamic> json) => CardPurchase(
@@ -267,6 +272,7 @@ class CardPurchase {
         paidBeforeTracking: json['paidBeforeTracking'] as int? ?? 0,
         postingDate: DateTime.tryParse(json['postingDate'] as String? ?? ''),
         physicalCardId: json['physicalCardId'] as String?,
+        category: json['category'] as String? ?? '',
       );
 }
 
@@ -424,6 +430,11 @@ class CardBilling {
 
   Iterable<CardBillLine> linesFor(DateTime month) =>
       _unpaid.keys.where((row) => row.month == billingMonth(month));
+
+  Iterable<({CardBillLine line, double remaining})> get installmentSchedule =>
+      _unpaid.entries
+          .where((entry) => entry.key.purchase?.isInstallment == true)
+          .map((entry) => (line: entry.key, remaining: entry.value));
 
   // Match the charges counted in the statement, including older schedules
   // that were booked after their originally assigned closing date.

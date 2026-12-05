@@ -879,6 +879,8 @@ class _CardPaymentTile extends ConsumerWidget {
       title: Text(dates.formatCompactDate(payment.date)),
       subtitle: Text([
         '$accountName · ${formatVisibleMoney(ref, payment.amount)}',
+        if (payment.statementMatchKeys.containsKey(payment.accountId))
+          l10n.statementVerified,
         if (target != null && plan != null)
           '${plan.merchant} · ${l10n.creditInstallmentNumber(plan.installmentNumber(target.index), plan.installmentTotal)}',
       ].join('\n')),

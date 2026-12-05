@@ -89,7 +89,7 @@ class _OrderEditorState extends ConsumerState<_OrderEditor> {
     final l10n = AppLocalizations.of(context)!;
     final items = widget.accounts
         ? {
-            for (final item in state.accounts)
+            for (final item in state.activeAccounts)
               item.id: (item.name, item.type.label(l10n))
           }
         : {

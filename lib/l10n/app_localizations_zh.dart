@@ -48,6 +48,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tooltipImportStatementPdf => '导入银行流水 PDF';
 
   @override
+  String get statementVerified => '已匹配 PDF 流水';
+
+  @override
+  String get statementSaveFailed => '未能保存流水审核结果，请重试。';
+
+  @override
+  String importMatched(int count) {
+    return '$count 笔记录已匹配现有交易。';
+  }
+
+  @override
   String importSuccess(int count) {
     return '已添加 $count 笔交易。请检查保存状态。';
   }
@@ -79,10 +90,54 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncLoadCloud => '加载云端版本';
 
   @override
-  String get syncDiscardTitle => '丢弃未保存的更改？';
+  String get syncDiscardTitle => '加载云端版本？';
 
   @override
-  String get syncDiscardBody => '将加载云端版本。本设备上保存失败的更改将丢失。';
+  String get syncDiscardBody => '待同步的更改将保存为此设备上的加密恢复副本。加载云端版本后可查看最新副本。';
+
+  @override
+  String get syncOfflineCopy => '正在显示设备上的副本';
+
+  @override
+  String syncLastConfirmed(String time) {
+    return '上次同步 $time';
+  }
+
+  @override
+  String get syncRecoveryAction => '查看恢复副本';
+
+  @override
+  String get syncRecoveryTitle => '恢复副本';
+
+  @override
+  String get syncRecoveryUnavailable => '没有可用的恢复副本，或副本无法打开。';
+
+  @override
+  String get syncRecoveryEmpty => '此副本没有待同步的更改。';
+
+  @override
+  String get syncRecoveryManual => '重新记录与账单、资产或其他交易关联的更改前，请查看这些详情。';
+
+  @override
+  String get syncRestoreEntry => '重新记录交易';
+
+  @override
+  String get syncRestoreConfirm => 'MoneyWork 将检查账户和当前余额，再重新记录这笔交易。';
+
+  @override
+  String get syncRestoreDone => '已重新记录交易。';
+
+  @override
+  String get syncDeviceVersion => '设备';
+
+  @override
+  String get syncCloudVersion => '云端';
+
+  @override
+  String get syncMissingRecord => '没有记录';
+
+  @override
+  String get syncChangedRecord => '记录';
 
   @override
   String get syncCancel => '取消';
@@ -277,7 +332,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reminderTitle => '设备通知';
 
   @override
-  String get reminderSubtitle => '提醒您记录日常交易和储蓄目标';
+  String get reminderSubtitle => '交易记录、储蓄和定期存款到期提醒';
 
   @override
   String get reminderTimeTitle => '每日提醒时间';
@@ -692,6 +747,48 @@ class AppLocalizationsZh extends AppLocalizations {
   String get expenseByCategory => '按类别支出';
 
   @override
+  String get reportCashFlowMode => '现金流';
+
+  @override
+  String get reportSpendingMode => '消费';
+
+  @override
+  String get reportCashFlowHint => '按交易日期统计账户资金进出，包括信用卡还款。';
+
+  @override
+  String get reportSpendingHint => '信用卡消费全额计入购买当月。';
+
+  @override
+  String get reportSpendingSixMonths => '近6个月消费';
+
+  @override
+  String get reportCardPaymentCategory => '信用卡还款';
+
+  @override
+  String get reportCardCategoryOptional => '类别（可选）';
+
+  @override
+  String get reportSourceLabel => '账户或信用卡';
+
+  @override
+  String get reportCardPurchasesSheet => '信用卡消费';
+
+  @override
+  String get reportInstallmentsSheet => '分期计划';
+
+  @override
+  String get reportPurchaseId => '消费编号';
+
+  @override
+  String get reportInstallmentPaidAmount => '已付金额';
+
+  @override
+  String get reportInstallmentCharged => '分期金额';
+
+  @override
+  String get reportDepositResult => '定期存款净收益';
+
+  @override
   String get summaryIncome => '收入';
 
   @override
@@ -771,6 +868,33 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editTemplate => '编辑模板';
+
+  @override
+  String get recurringRecordedThisMonth => '本月已记录';
+
+  @override
+  String get recurringPendingThisMonth => '本月待记录';
+
+  @override
+  String get recurringNeedsReview => '检查是否已有相符的交易';
+
+  @override
+  String get recurringRequiresActiveAccount => '请为此模板选择有效的账户';
+
+  @override
+  String get recurringRecordAdditional => '记录额外一笔';
+
+  @override
+  String get recurringMatchTransaction => '匹配交易';
+
+  @override
+  String get recurringRecordNew => '记录新交易';
+
+  @override
+  String get recurringMatched => '交易已关联到周期项目。';
+
+  @override
+  String get recurringRecordedSkipped => '已跳过本月已记录的项目。';
 
   @override
   String get templateNameHint => '例如：Netflix，电费，储蓄';
@@ -1216,6 +1340,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reminderDisabled => '提醒已关闭。';
 
   @override
+  String get reminderSaveFailed => '无法保存提醒设置，请重试。';
+
+  @override
+  String get depositReminderTitle => '定期存款已到期';
+
+  @override
+  String depositReminderBody(String name) {
+    return '$name 已到期。请在资产中查看兑付记录。';
+  }
+
+  @override
   String reminderDailySetTo(String time) {
     return '每日提醒设置为 $time。';
   }
@@ -1242,6 +1377,32 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateCheckDesc => '检查并安装最新版本';
+
+  @override
+  String get updateInvalidApk => '此 APK 与 MoneyWork 发布版本不匹配。请重新下载。';
+
+  @override
+  String get updateDownloadFailed => '无法下载更新。请检查网络连接后重试。';
+
+  @override
+  String get installUpdateAgain => '重新安装';
+
+  @override
+  String get webUpdateCheckDesc => '检查是否有新版 MoneyWork 网页应用';
+
+  @override
+  String webUpdateCurrent(String version) {
+    return '网页版 $version';
+  }
+
+  @override
+  String get webUpdateWaitForSync => '请等待数据同步完成后再重新加载。';
+
+  @override
+  String get webUpdateReloadConfirm => '重新加载可使用最新版本。请先保存正在编辑的记录。';
+
+  @override
+  String get webUpdateReload => '重新加载';
 
   @override
   String get renameTitle => '更改名称';
@@ -1482,7 +1643,40 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deleteTransactionWarning => '账户余额将相应调整。此操作无法撤销。';
 
   @override
-  String get deleteAccountWarning => '与此账户相关的所有交易也将被删除。';
+  String get deleteWishContributionWarning => '账户余额和愿望清单进度将相应调整。';
+
+  @override
+  String get deleteLegacyWishContributionHint => '如果这笔历史交易是愿望清单储蓄，请选择要减少进度的项目。';
+
+  @override
+  String get deleteLegacyWishOnlyTransaction => '仅删除交易';
+
+  @override
+  String get deleteAccountWarning => '此空账户将被永久删除。';
+
+  @override
+  String get archiveAccount => '归档账户';
+
+  @override
+  String get archiveAccountRequiresZero => '账户余额必须为 Rp0 才能归档。';
+
+  @override
+  String get archiveAccountConfirm => '可在归档中查看账户历史记录。重新启用账户后可记录新交易。';
+
+  @override
+  String get archivedAccountRecurring => '以下定期交易将暂停。如有需要，可在定期交易页面重新启用。';
+
+  @override
+  String get archivedAccounts => '已归档账户';
+
+  @override
+  String get archivedAccountStatus => '账户已归档';
+
+  @override
+  String get reactivateAccount => '重新启用账户';
+
+  @override
+  String get reactivateAccountToEditTransaction => '请先重新启用相关账户，再修改其历史记录。';
 
   @override
   String get labelAccountName => '账户名称';
@@ -2369,6 +2563,124 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get depositEstimateHint => '按实际日历天数 ÷ 365 估算税后单利，到期后停止计息。';
+
+  @override
+  String get depositRenewalMode => '续存方式';
+
+  @override
+  String get depositManualMode => '手动';
+
+  @override
+  String get depositNonAroHint => '到期后本金和税后利息到账。';
+
+  @override
+  String get depositAroHint => '本金自动续存，税后利息汇入收款账户。';
+
+  @override
+  String get depositAroPlusHint => '自动续存时税后利息计入下一期本金。';
+
+  @override
+  String get depositAutoRecordHint => 'MoneyWork 在应用运行时记录估算金额。请按银行规定设置利率和税率。';
+
+  @override
+  String get depositRenewalTenor => '续存期限（月）';
+
+  @override
+  String get depositInterestTiming => '付息方式';
+
+  @override
+  String get depositInterestMonthly => '每月付息（BCA）';
+
+  @override
+  String get depositInterestAtMaturity => '到期付息（blu）';
+
+  @override
+  String get depositPickPayoutAccount => '请选择一个有效的收款账户。';
+
+  @override
+  String get depositAutoAccountNeeded => '请选择有效的收款账户以继续自动记录。';
+
+  @override
+  String get depositAutoPending => '预定日期已到，仍待记录。请检查账户交易与同步状态。';
+
+  @override
+  String get depositChangePayoutAccount => '更改收款账户';
+
+  @override
+  String get depositNextInterestDate => '下次付息日期';
+
+  @override
+  String get depositNextPrincipal => '预计下期本金';
+
+  @override
+  String get depositNextInterest => '预计下次税后利息';
+
+  @override
+  String get depositHistory => '存款记录';
+
+  @override
+  String get depositRenewedEvent => '已续存';
+
+  @override
+  String get depositInterestEvent => '已付息';
+
+  @override
+  String get depositRecordedPayout => '已记录兑付（估算）';
+
+  @override
+  String get depositAutoEstimateTag => '按估算记录';
+
+  @override
+  String get depositCorrectReceipt => '更正到账金额';
+
+  @override
+  String get depositAutoUndoHint => '撤销后将改为手动记录，以免重复记账。';
+
+  @override
+  String get tradeBrokerFee => '券商费用';
+
+  @override
+  String get tradeGrossAmount => '成交总额';
+
+  @override
+  String get investmentRealizedResult => '已实现盈亏';
+
+  @override
+  String get redeemDeposit => '赎回定期存款';
+
+  @override
+  String get redeemedDeposits => '定期存款赎回记录';
+
+  @override
+  String get depositActualPayout => '实际到账金额';
+
+  @override
+  String get depositPayoutDate => '赎回日期';
+
+  @override
+  String get depositPayoutAccount => '收款账户';
+
+  @override
+  String get depositCreatePayout => '记录新赎回';
+
+  @override
+  String get depositLinkPayout => '关联历史交易';
+
+  @override
+  String get depositNewPayoutHint => '款项计入收款账户。该存款将从活跃资产中移除。';
+
+  @override
+  String get depositLinkedPayoutHint => '赎回关联已有交易。账户余额保持不变。';
+
+  @override
+  String get depositUndoPayout => '撤销赎回';
+
+  @override
+  String get depositUndoPayoutHint =>
+      '撤销后恢复存款，并撤回由 MoneyWork 新建的到账记录。已关联的原交易将保留。';
+
+  @override
+  String get investmentMovementDetails => '投资交易明细';
 
   @override
   String get creditPayInFull => '出账后全额支付';

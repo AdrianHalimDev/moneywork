@@ -22,9 +22,16 @@ Future<void> showFocusTransactionEditor(
   String? initialAccountId,
   TxType initialType = TxType.expense,
 }) async {
-  if (state.accounts.isEmpty) {
+  final l10n = AppLocalizations.of(context)!;
+  if (existing != null && state.usesArchivedAccount(existing)) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(AppLocalizations.of(context)!.transactionNoAccounts),
+      content: Text(l10n.reactivateAccountToEditTransaction),
+    ));
+    return;
+  }
+  if (state.orderedAccounts.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(l10n.transactionNoAccounts),
     ));
     return;
   }
