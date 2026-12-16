@@ -1464,6 +1464,20 @@ class AppLocalizationsId extends AppLocalizations {
   String get deleteAccountTitle => 'Hapus Akun?';
 
   @override
+  String get deleteAccountPending => 'Penghapusan akun belum selesai';
+
+  @override
+  String get deleteAccountPendingHint =>
+      'Masukkan kata sandi MoneyWork untuk melanjutkan penghapusan data dan akun.';
+
+  @override
+  String get deleteAccountRetryError =>
+      'Penghapusan belum selesai. Coba lagi saat tersambung ke internet.';
+
+  @override
+  String get resumeAccountDeletion => 'Lanjutkan penghapusan';
+
+  @override
   String get deletePermanently => 'Hapus Permanen';
 
   @override
@@ -1696,6 +1710,10 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get deleteTransactionWarning =>
       'Saldo akun akan disesuaikan kembali. Tindakan ini tidak bisa dibatalkan.';
+
+  @override
+  String get deleteHistoryOnlyTransactionWarning =>
+      'Transaksi akan dihapus dari riwayat. Saldo rekening tetap sama.';
 
   @override
   String get deleteWishContributionWarning =>
@@ -2423,6 +2441,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get creditOutstanding => 'Total belum dibayar';
 
   @override
+  String get creditOverpayment => 'Kelebihan pembayaran';
+
+  @override
   String get creditClosingDay => 'Tanggal cetak (1–31)';
 
   @override
@@ -2517,6 +2538,13 @@ class AppLocalizationsId extends AppLocalizations {
       'Masukkan tenor dan total biaya yang disetujui bank. MoneyWork mencatat jadwalnya.';
 
   @override
+  String get creditPaidPlanHint =>
+      'Pembayaran yang tercatat tetap ada. Jika pembayaran tidak lagi cocok dengan cicilan tujuan, pembayaran itu akan masuk sebagai pembayaran umum kartu. Tagihan dan progres dihitung ulang.';
+
+  @override
+  String get creditPlanTotal => 'Total jadwal cicilan';
+
+  @override
   String get creditInstallment => 'Cicilan';
 
   @override
@@ -2535,6 +2563,10 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get creditDeletePurchaseHint =>
       'Belanja ini beserta jadwal cicilannya jika ada akan dihapus. Tagihan dan sisa limit akan dihitung ulang.';
+
+  @override
+  String get creditDeletePaidPurchaseHint =>
+      'Pembayaran tetap tercatat di grup kartu. Jika pembayaran melebihi tagihan yang tersisa, selisihnya menjadi saldo untuk tagihan berikutnya.';
 
   @override
   String get creditDeleteSplitPurchaseHint =>

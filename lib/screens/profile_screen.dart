@@ -14,6 +14,7 @@ import '../services/update_service.dart';
 import '../services/web_update_service.dart';
 import '../widgets/common.dart';
 import '../widgets/update_checker.dart';
+import 'delete_account_screen.dart';
 
 /// Layar profil & pengaturan.
 ///
@@ -85,7 +86,7 @@ class ProfileScreen extends ConsumerWidget {
                   style: const TextStyle(color: AppTheme.expense)),
               subtitle:
                   Text(AppLocalizations.of(context)!.deleteAccountSubtitle),
-              onTap: () => _showDeleteAccount(context, ref),
+              onTap: () => showDeleteAccount(context, user),
             ),
           ],
           const SizedBox(height: 24),
@@ -629,72 +630,6 @@ Future<void> _showChangePassword(BuildContext context, WidgetRef ref) async {
                 .showSnackBar(SnackBar(content: Text(l10n.passwordChanged)));
           },
           child: Text(AppLocalizations.of(context)!.saveButton),
-        ),
-      ],
-    ),
-  );
-}
-
-// ============================================================================
-// Dialog: hapus akun
-// ============================================================================
-
-Future<void> _showDeleteAccount(BuildContext context, WidgetRef ref) async {
-  final passCtrl = TextEditingController();
-  final formKey = GlobalKey<FormState>();
-
-  await showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(AppLocalizations.of(context)!.deleteAccountTitle),
-      content: Form(
-        key: formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(AppLocalizations.of(context)!.deleteAccountSubtitle),
-            const SizedBox(height: 16),
-            PasswordField(
-              controller: passCtrl,
-              labelText: AppLocalizations.of(context)!.currentPasswordLabel,
-              prefixIcon: null,
-              validator: (v) => (v == null || v.isEmpty)
-                  ? AppLocalizations.of(context)!.requiredField
-                  : null,
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context)!.cancelButton)),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppTheme.expense),
-          onPressed: () async {
-            if (!formKey.currentState!.validate()) return;
-            final messenger = ScaffoldMessenger.of(context);
-            final navigator = Navigator.of(context);
-            final auth = ref.read(authServiceProvider);
-
-            // 1) Verifikasi ulang dengan kata sandi.
-            final reauth = await auth.reauthenticate(passCtrl.text);
-            if (reauth != null) {
-              messenger.showSnackBar(SnackBar(content: Text(reauth)));
-              return;
-            }
-            // 2) Hapus data Firestore selagi masih terautentikasi.
-            await ref.read(appStateProvider.notifier).clearAllData();
-            // 3) Hapus akun auth.
-            final error = await auth.deleteCurrentUser();
-            navigator.pop();
-            if (error != null) {
-              messenger.showSnackBar(SnackBar(content: Text(error)));
-            }
-// Sukses: authStateProvider berpindah ke layar login.
-          },
-          child: Text(AppLocalizations.of(context)!.deletePermanently),
         ),
       ],
     ),

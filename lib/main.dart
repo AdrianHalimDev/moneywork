@@ -17,6 +17,7 @@ import 'firebase/key_session.dart';
 import 'firebase_options.dart';
 import 'router.dart';
 import 'screens/complete_account_screen.dart';
+import 'screens/delete_account_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/security_upgrade_screen.dart';
 import 'screens/unlock_screen.dart';
@@ -127,6 +128,15 @@ class _AuthGate extends ConsumerWidget {
               key: const ValueKey('nav-login'),
               onGenerateRoute: (_) =>
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
+            ),
+          );
+        }
+        if (ref.watch(accountDeletionPendingProvider(user.uid)
+            .select((status) => status.valueOrNull == true))) {
+          return Navigator(
+            key: ValueKey('nav-deleting-${user.uid}'),
+            onGenerateRoute: (_) => MaterialPageRoute(
+              builder: (_) => PendingAccountDeletionScreen(user: user),
             ),
           );
         }

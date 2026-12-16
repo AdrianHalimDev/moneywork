@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -111,7 +109,7 @@ class _CardTile extends ConsumerWidget {
             subtitle: Text([
               '$label · ${formatVisibleMoney(ref, amount)}',
               if (settings != null)
-                '${l10n.creditSharedAvailable} · ${formatVisibleMoney(ref, math.max(0.0, settings.limit - card.remaining))}',
+                '${l10n.creditSharedAvailable} · ${formatVisibleMoney(ref, settings.availableLimitFor(card.remaining))}',
             ].join('\n')),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
@@ -263,7 +261,7 @@ class _PhysicalCardDetailsState extends ConsumerState<_PhysicalCardDetails> {
           _ValueRow(
               l10n.creditSharedAvailable,
               formatVisibleMoney(
-                  ref, math.max(0.0, settings.limit - group.remaining))),
+                  ref, settings.availableLimitFor(group.remaining))),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
             FilledButton.icon(
@@ -441,10 +439,13 @@ class _CreditCardDetailsState extends ConsumerState<CreditCardDetails> {
             ),
           ),
           const SizedBox(height: 8),
-          _ValueRow(l10n.creditOutstanding, money(card.remaining)),
+          if (card.remaining < 0)
+            _ValueRow(l10n.creditOverpayment, money(-card.remaining))
+          else
+            _ValueRow(l10n.creditOutstanding, money(card.remaining)),
           _ValueRow(l10n.creditSharedLimit, money(settings.limit)),
           _ValueRow(l10n.creditSharedAvailable,
-              money(math.max(0, settings.limit - card.remaining))),
+              money(settings.availableLimitFor(card.remaining))),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -795,20 +796,16 @@ class _PurchaseTile extends ConsumerWidget {
               PopupMenuItem(
                   value: _PurchaseAction.edit,
                   child: Text(l10n.creditPurchaseEdit)),
-              if (isUnpaid)
-                PopupMenuItem(
-                    value: _PurchaseAction.installments,
-                    child: Text(installments
-                        ? l10n.creditEditPlan
-                        : l10n.creditConvert)),
+              PopupMenuItem(
+                  value: _PurchaseAction.installments,
+                  child: Text(
+                      installments ? l10n.creditEditPlan : l10n.creditConvert)),
               if (canAssign)
                 PopupMenuItem(
                     value: _PurchaseAction.assign,
                     child: Text(l10n.creditAssignPhysical)),
               PopupMenuItem(
-                  value: _PurchaseAction.delete,
-                  enabled: isUnpaid,
-                  child: Text(l10n.deleteLabel)),
+                  value: _PurchaseAction.delete, child: Text(l10n.deleteLabel)),
             ],
             onSelected: (action) async {
               switch (action) {
@@ -822,7 +819,8 @@ class _PurchaseTile extends ConsumerWidget {
                 case _PurchaseAction.edit:
                   await edit();
                 case _PurchaseAction.installments:
-                  await showCardInstallments(context, purchase);
+                  await showCardInstallments(context, purchase,
+                      hasPayments: !isUnpaid);
                 case _PurchaseAction.assign:
                   await showAssignPurchaseCard(context, card, purchase);
                 case _PurchaseAction.delete:
@@ -837,6 +835,7 @@ class _PurchaseTile extends ConsumerWidget {
                           context, l10n.creditDeletePurchase,
                           description: [
                             l10n.creditDeletePurchaseHint,
+                            if (!isUnpaid) l10n.creditDeletePaidPurchaseHint,
                             if (relatedReceivable)
                               l10n.creditDeleteSplitPurchaseHint,
                           ].join('\n\n')) ||

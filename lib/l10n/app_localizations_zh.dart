@@ -1428,6 +1428,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deleteAccountTitle => '删除账户？';
 
   @override
+  String get deleteAccountPending => '账户删除尚未完成';
+
+  @override
+  String get deleteAccountPendingHint => '请输入 MoneyWork 密码以继续删除数据和账户。';
+
+  @override
+  String get deleteAccountRetryError => '删除尚未完成，请联网后重试。';
+
+  @override
+  String get resumeAccountDeletion => '继续删除';
+
+  @override
   String get deletePermanently => '永久删除';
 
   @override
@@ -1655,6 +1667,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get deleteTransactionWarning => '账户余额将相应调整。此操作无法撤销。';
+
+  @override
+  String get deleteHistoryOnlyTransactionWarning => '此交易将从记录中删除，账户余额保持不变。';
 
   @override
   String get deleteWishContributionWarning => '账户余额和愿望清单进度将相应调整。';
@@ -2344,6 +2359,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get creditOutstanding => '未偿总额';
 
   @override
+  String get creditOverpayment => '溢缴款';
+
+  @override
   String get creditClosingDay => '账单日（1–31）';
 
   @override
@@ -2434,6 +2452,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get creditPlanHint => '输入银行批准的期数和总费用，MoneyWork 会记录还款计划。';
 
   @override
+  String get creditPaidPlanHint =>
+      '已记录的还款会保留。无法继续对应原分期的还款会转为信用卡普通还款，并重新计算账单和还款进度。';
+
+  @override
+  String get creditPlanTotal => '分期计划总额';
+
+  @override
   String get creditInstallment => '分期';
 
   @override
@@ -2450,6 +2475,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get creditDeletePurchaseHint => '此消费及其分期计划（如有）将被删除，账单和可用额度将重新计算。';
+
+  @override
+  String get creditDeletePaidPurchaseHint =>
+      '还款记录会保留在此信用卡组。超出剩余欠款的部分将用于抵扣后续账单。';
 
   @override
   String get creditDeleteSplitPurchaseHint => '撤销已记录的还款后，关联的分账应收款也会被删除。';

@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../data/app_controller.dart';
 import '../../models/debt.dart';
 import '../../models/transaction.dart';
+import '../common.dart';
 import '../institution_logo.dart';
 
 Future<void> showPayDebtDialog(
@@ -370,12 +371,10 @@ class _DebtDialogSheetState extends ConsumerState<_DebtDialogSheet> {
               children: [
                 if (isEdit)
                   TextButton.icon(
-                    onPressed: () async {
-                      Navigator.pop(context);
-                      await ref
-                          .read(appStateProvider.notifier)
-                          .deleteDebt(widget.existing!.id);
-                    },
+                    onPressed: () => deleteItemWithConfirmation(context,
+                        name: widget.existing!.name,
+                        delete: () => ref.read(appStateProvider.notifier)
+                            .deleteDebt(widget.existing!.id)),
                     icon: const Icon(Icons.delete_outline,
                         color: AppTheme.expense),
                     label: Text(l10n.deleteLabel,

@@ -422,15 +422,12 @@ void main() {
     expect(
         await controller.setCardInstallments(converted,
             count: 1, fee: 0, firstBill: purchase.regularBill),
-        isNotNull);
-    await controller.deleteTransaction(state().transactions.single.id);
-    expect(state().accounts.single.balance, 1000000);
-    expect(state().totalDebt, 410001);
-    expect(
-        await controller.setCardInstallments(converted,
-            count: 1, fee: 0, firstBill: purchase.regularBill),
         isNull);
     expect(state().cardPurchases.single.firstBill, purchase.regularBill);
+    expect(state().totalDebt, 290000);
+    expect(state().accounts.single.balance, 890000);
+    await controller.deleteTransaction(state().transactions.single.id);
+    expect(state().accounts.single.balance, 1000000);
     expect(state().totalDebt, 400000);
   });
 
@@ -801,7 +798,6 @@ void main() {
     expect(find.textContaining('Terbayar 0/3 cicilan'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    expect(await controller.deleteCardPurchase(edited), isNotNull);
     await tester.tap(find.text('Toko Kopi'));
     await tester.pumpAndSettle();
     expect(
@@ -852,13 +848,62 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await confirmDelete(paymentMenu, 'Hapus catatan pembayaran?');
-    expect(state().transactions, isEmpty);
-    expect(state().totalDebt, 350000);
-    expect(state().accounts.single.balance, 1000000);
+    await tester.ensureVisible(purchaseMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(purchaseMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Atur cicilan'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pembayaran yang tercatat tetap ada'),
+        findsOneWidget);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Total biaya dan bunga'), '10000');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(state().cardPurchases.single.fee, 10000);
+    expect(state().transactions.single.cardInstallment,
+        (purchaseId: edited.id, index: 0));
+    expect(state().totalDebt, 250000);
+    expect(state().accounts.single.balance, 890000);
+
+    final paid = state().transactions.single;
     await confirmDelete(purchaseMenu, 'Hapus catatan belanja?');
     expect(state().cardPurchases, isEmpty);
     expect(state().totalDebt, 0);
+    expect(state().totalCardCredit, 110000);
+    expect(state().netWorth, 1000000);
+    expect(state().transactions.single.id, paid.id);
+    expect(state().transactions.single.linkedDebtId, card.id);
+    expect(state().transactions.single.cardInstallment, isNull);
+    expect(state().accounts.single.balance, 890000);
+    final reloaded = RecordCodec.decode(RecordCodec.encode(state()));
+    expect(reloaded.totalCardCredit, 110000);
+    expect(reloaded.transactions.single.cardInstallment, isNull);
+    await tester.scrollUntilVisible(find.text('Kelebihan pembayaran'), -140);
+    expect(find.text('Kelebihan pembayaran'), findsOneWidget);
+
+    expect(
+        await controller.saveCardPurchase(
+            cardId: card.id,
+            merchant: 'Belanja berikutnya',
+            amount: 150000,
+            date: date),
+        isNull);
+    await tester.pumpAndSettle();
+    final nextPurchase = state().cardPurchases.single;
+    final billing = CardBilling(state().debts.single.cardSettings!,
+        [nextPurchase], state().debts.single.remaining,
+        payments: state().paymentsFor(card.id));
+    expect(billing.unpaidFor(nextPurchase), 40000);
+    expect(state().totalCardCredit, 0);
+    expect(await controller.deleteCardPurchase(nextPurchase), isNull);
+    await tester.pumpAndSettle();
+
+    await confirmDelete(paymentMenu, 'Hapus catatan pembayaran?');
+    expect(state().transactions, isEmpty);
+    expect(state().totalCardCredit, 0);
+    expect(state().accounts.single.balance, 1000000);
 
     expect(
         await controller.saveCardPurchase(

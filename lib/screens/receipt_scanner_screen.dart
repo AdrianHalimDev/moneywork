@@ -88,7 +88,8 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
     if (_openingTransaction) return;
     final verification = _verify();
     if (!verification.isVerified) return;
-    _openingTransaction = true;
+    setState(() => _openingTransaction = true);
+    var saved = false;
     try {
       final state = await ref.read(appStateProvider.future);
       if (!mounted) return;
@@ -106,23 +107,25 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
       if (!mounted || selected == null) return;
       final amount = verification.calculatedGrandTotal;
       if (selected.group case final group?) {
-        await showCardPurchase(context, group,
-            physicalCard: selected.physicalCard,
-            prefilledAmount: amount.round());
-        return;
+        saved = await showCardPurchase(context, group,
+                physicalCard: selected.physicalCard,
+                prefilledAmount: amount.round()) !=
+            null;
+      } else {
+        saved = await showFocusTransactionEditor(
+          context,
+          ref,
+          state,
+          prefilledAmount: amount,
+          initialAccountId: selected.account?.id,
+          allowDragToDismiss: false,
+          allowedSourceAccounts: [
+            for (final source in sources)
+              if (source.account case final account?) account,
+          ],
+        );
       }
-
-      await showFocusTransactionEditor(
-        context,
-        ref,
-        state,
-        prefilledAmount: amount,
-        initialAccountId: selected.account?.id,
-        allowedSourceAccounts: [
-          for (final source in sources)
-            if (source.account case final account?) account,
-        ],
-      );
+      if (mounted && saved) Navigator.of(context).pop();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -130,7 +133,7 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
         ));
       }
     } finally {
-      _openingTransaction = false;
+      if (mounted && !saved) setState(() => _openingTransaction = false);
     }
   }
 
@@ -165,7 +168,8 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
   }
 
   // === Route B: Split Bill ===
-  void _splitBill() {
+  Future<void> _splitBill() async {
+    if (_openingTransaction || !_verify().isVerified) return;
     final receipt = _currentReceipt();
     // Konversi ReceiptItem → BillItem
     final extractedItems = receipt.items
@@ -175,9 +179,10 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
             qty: i.qty))
         .toList();
 
-    Navigator.push(
+    setState(() => _openingTransaction = true);
+    final saved = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
+      MaterialPageRoute<bool>(
         builder: (_) => ReceiptAssignScreen(
           items: extractedItems,
           tax: receipt.tax,
@@ -187,6 +192,12 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
         ),
       ),
     );
+    if (!mounted) return;
+    if (saved == true) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _openingTransaction = false);
+    }
   }
 
   void _showSource() {
@@ -206,7 +217,7 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
     final theme = Theme.of(context);
     final v = _verify();
 
-    return Scaffold(
+    final screen = Scaffold(
       appBar: AppBar(title: Text(l10n.receiptReview), actions: [
         if (widget.sourceImageBytes != null)
           IconButton(
@@ -256,12 +267,15 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
               padding: const EdgeInsets.all(16),
               child: LayoutBuilder(builder: (context, constraints) {
                 final transaction = FilledButton.icon(
-                  onPressed: v.isVerified ? _saveAsTransaction : null,
+                  onPressed: v.isVerified && !_openingTransaction
+                      ? _saveAsTransaction
+                      : null,
                   icon: const Icon(Icons.save_outlined),
                   label: Text(l10n.receiptSaveAsTransaction),
                 );
                 final split = FilledButton.tonalIcon(
-                  onPressed: v.isVerified ? _splitBill : null,
+                  onPressed:
+                      v.isVerified && !_openingTransaction ? _splitBill : null,
                   icon: const Icon(Icons.call_split),
                   label: Text(l10n.receiptSplitBill),
                 );
@@ -287,6 +301,7 @@ class _ReceiptReviewScreenState extends ConsumerState<ReceiptReviewScreen> {
         ),
       ),
     );
+    return PopScope(canPop: !_openingTransaction, child: screen);
   }
 
   Widget _buildReviewList(BuildContext context, VerificationResult v) {

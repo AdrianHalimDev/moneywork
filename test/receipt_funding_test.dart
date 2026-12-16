@@ -30,24 +30,39 @@ void main() {
     createdAt: DateTime(2026),
   );
 
-  Future<ProviderContainer> openReceipt(
-      WidgetTester tester, AppState state) async {
+  Future<ProviderContainer> openReceipt(WidgetTester tester, AppState state,
+      {bool openTransaction = true}) async {
     final scope = ProviderContainer(overrides: [
       storageProvider.overrideWithValue(InMemoryStorage(state)),
     ]);
     addTearDown(scope.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
       container: scope,
-      child: const MaterialApp(
-        locale: Locale('id'),
+      child: MaterialApp(
+        locale: const Locale('id'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: ReceiptReviewScreen(initialData: _receipt),
+        home: Builder(
+            builder: (context) => Scaffold(
+                  body: TextButton(
+                    onPressed: () =>
+                        Navigator.of(context).push<void>(MaterialPageRoute(
+                      builder: (_) =>
+                          const ReceiptReviewScreen(initialData: _receipt),
+                    )),
+                    child: const Text('Buka struk uji'),
+                  ),
+                )),
       ),
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Simpan sbg Transaksi'));
+    await tester.tap(find.text('Buka struk uji'));
     await tester.pumpAndSettle();
+    if (openTransaction) {
+      await tester
+          .tap(find.widgetWithText(FilledButton, 'Simpan sbg Transaksi'));
+      await tester.pumpAndSettle();
+    }
     return scope;
   }
 
@@ -98,6 +113,8 @@ void main() {
     expect(updated.debts.single.remaining, 10000);
     expect(updated.accounts.single.balance, rdn.balance);
     expect(updated.transactions, isEmpty);
+    expect(find.byType(ReceiptReviewScreen), findsNothing);
+    expect(find.text('Buka struk uji'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -110,7 +127,7 @@ void main() {
       balance: 30000,
       createdAt: DateTime(2026),
     );
-    await openReceipt(tester,
+    final scope = await openReceipt(tester,
         AppState(accounts: [rdn, cash], accountOrder: const ['rdn', 'cash']));
     final source = find.byKey(const ValueKey('transaction-source-cash'));
     expect(source, findsOneWidget);
@@ -119,5 +136,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('RDN tes'), findsNothing);
     expect(tester.takeException(), isNull);
+
+    final save = find.byKey(const ValueKey('transaction-save'));
+    final navigator = Navigator.of(tester.element(save));
+    navigator.pop(); // Close the account picker.
+    await tester.pumpAndSettle();
+    navigator.pop(); // Cancel the editor.
+    await tester.pumpAndSettle();
+    expect(find.byType(ReceiptReviewScreen), findsOneWidget);
+    expect(scope.read(appStateProvider).requireValue.transactions, isEmpty);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Simpan sbg Transaksi'));
+    await tester.pumpAndSettle();
+    final submit = tester.widget<FilledButton>(save).onPressed!;
+    submit();
+    submit();
+    await tester.pumpAndSettle();
+    final updated = scope.read(appStateProvider).requireValue;
+    expect(updated.transactions.single.amount, 10000);
+    expect(updated.transactions.single.accountId, cash.id);
+    expect(find.byType(ReceiptReviewScreen), findsNothing);
+  });
+
+  testWidgets('OCR closes the review after saving through Split Bill',
+      (tester) async {
+    final scope =
+        await openReceipt(tester, const AppState(), openTransaction: false);
+    final l10n = lookupAppLocalizations(const Locale('id'));
+    for (final label in [
+      l10n.receiptSplitBill,
+      l10n.nextStep,
+      l10n.nextStep,
+      'Person 2',
+      l10n.calculateSplit
+    ]) {
+      await tester.tap(find.widgetWithText(FilledButton, label));
+      await tester.pumpAndSettle();
+    }
+    final save = find.widgetWithText(FilledButton, l10n.saveToReceivablesBtn);
+    await tester.scrollUntilVisible(save.hitTestable(), 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('split-bill-confirm-save')));
+    await tester.pumpAndSettle();
+    final saved = scope.read(appStateProvider).requireValue;
+    expect(saved.receivables, hasLength(2));
+    expect(saved.totalReceivable, 10000);
+    expect(find.byType(ReceiptReviewScreen), findsNothing);
+    expect(find.text('Buka struk uji'), findsOneWidget);
   });
 }

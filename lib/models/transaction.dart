@@ -114,6 +114,8 @@ class Transaction {
     String? note,
     String? linkedDebtId,
     bool clearLinkedDebtId = false,
+    CardInstallmentTarget? cardInstallment,
+    bool clearCardInstallment = false,
     bool? isCardPayment,
     String? linkedReceivableId,
     String? linkedTransferId,
@@ -136,7 +138,9 @@ class Transaction {
       note: note ?? this.note,
       linkedDebtId:
           clearLinkedDebtId ? null : linkedDebtId ?? this.linkedDebtId,
-      cardInstallment: clearLinkedDebtId ? null : cardInstallment,
+      cardInstallment: clearLinkedDebtId || clearCardInstallment
+          ? null
+          : cardInstallment ?? this.cardInstallment,
       isCardPayment: isCardPayment ?? this.isCardPayment,
       linkedReceivableId: linkedReceivableId ?? this.linkedReceivableId,
       linkedTransferId: linkedTransferId ?? this.linkedTransferId,

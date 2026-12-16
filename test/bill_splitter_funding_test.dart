@@ -15,6 +15,16 @@ import 'package:moneywork/widgets/expense_funding_picker.dart';
 
 import 'helpers.dart';
 
+class _RecordingStorage extends InMemoryStorage {
+  final savedReceivableCounts = <int>[];
+
+  @override
+  Future<void> save(AppState state) {
+    savedReceivableCounts.add(state.receivables.length);
+    return super.save(state);
+  }
+}
+
 void main() {
   setUpAll(() => initializeDateFormatting('id_ID', null));
 
@@ -57,14 +67,44 @@ void main() {
   const pickerKey = ValueKey('split-bill-funding');
   const confirmKey = ValueKey('split-bill-confirm-save');
 
+  test(
+      'receivables-only rejects a partial batch and saves valid shares together',
+      () async {
+    final storage = _RecordingStorage();
+    final container = ProviderContainer(overrides: [
+      storageProvider.overrideWithValue(storage),
+    ]);
+    addTearDown(container.dispose);
+    await container.read(appStateProvider.future);
+    final controller = container.read(appStateProvider.notifier);
+    expect(
+        await controller.saveSplitBillReceivables(shares: [
+          (name: 'Teman A', amount: 10000),
+          (name: 'Teman B', amount: double.nan),
+        ]),
+        isNotNull);
+    expect(container.read(appStateProvider).requireValue.receivables, isEmpty);
+    expect(
+        await controller.saveSplitBillReceivables(shares: [
+          (name: 'Teman A', amount: 10000),
+          (name: 'Teman B', amount: 20000),
+        ]),
+        isNull);
+    await Future<void>.delayed(Duration.zero);
+    expect(storage.savedReceivableCounts, [2]);
+    expect((await storage.load()).totalReceivable, 30000);
+  });
+
   Future<ProviderContainer> openFunding(WidgetTester tester,
-      {bool includeUnnamed = false}) async {
+      {bool includeUnnamed = false, bool receivablesOnly = false}) async {
     tester.view.physicalSize = const Size(400, 840);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final container = ProviderContainer(overrides: [
-      storageProvider.overrideWithValue(InMemoryStorage(initial)),
+      storageProvider.overrideWithValue(InMemoryStorage(receivablesOnly
+          ? initial.copyWith(accounts: [], debts: [])
+          : initial)),
     ]);
     addTearDown(container.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -152,6 +192,21 @@ void main() {
     expect(saved.totalCash, initial.totalCash);
     expect(saved.transactions, isEmpty);
     expect(saved.netWorth, initial.netWorth - 100000);
+  });
+
+  testWidgets(
+      'Split Bill saves a receivables-only confirmation once when tapped twice',
+      (tester) async {
+    final container = await openFunding(tester, receivablesOnly: true);
+    final submit =
+        tester.widget<FilledButton>(find.byKey(confirmKey)).onPressed!;
+    submit();
+    submit();
+    await tester.pumpAndSettle();
+    final saved = container.read(appStateProvider).requireValue;
+    expect(saved.receivables.single.remaining, 200000);
+    expect(saved.transactions, isEmpty);
+    expect(find.byType(BillSplitterScreen), findsNothing);
   });
 
   testWidgets(

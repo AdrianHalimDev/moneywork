@@ -126,18 +126,26 @@ class AppState {
       investments.fold(0, (sum, i) => sum + i.marketValue);
 
   /// Total sisa utang.
-  double get totalDebt => debts.fold(0, (sum, d) => sum + d.remaining);
+  double get totalDebt => debts.fold(
+      0,
+      (sum, d) =>
+          d.cardSettings != null && d.remaining < 0 ? sum : sum + d.remaining);
+
+  /// Kelebihan pembayaran yang tersedia untuk tagihan kartu berikutnya.
+  double get totalCardCredit => debts
+      .where((d) => d.cardSettings != null && d.remaining < 0)
+      .fold(0, (sum, d) => sum - d.remaining);
 
   /// Total piutang (uang yang dipinjam orang lain ke kita).
   double get totalReceivable =>
       receivables.fold(0, (sum, r) => sum + r.remaining);
 
-  /// Kekayaan bersih = (kas + investasi + piutang) - utang.
-  double get netWorth =>
-      totalCash + totalInvestment + totalReceivable - totalDebt;
+  /// Kekayaan bersih = aset - utang.
+  double get netWorth => totalAssets - totalDebt;
 
   /// Total aset (tanpa dikurangi utang).
-  double get totalAssets => totalCash + totalInvestment + totalReceivable;
+  double get totalAssets =>
+      totalCash + totalInvestment + totalReceivable + totalCardCredit;
 
   AppState copyWith({
     List<Account>? accounts,

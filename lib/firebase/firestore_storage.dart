@@ -525,9 +525,10 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
   }
 
   @override
-  Future<void> clear() async {
+  Future<void> clear({bool eraseKeys = false}) async {
     await _cacheWriteTail;
-    final snapshots = await _loadRecords(const GetOptions());
+    final snapshots =
+        await _loadRecords(const GetOptions(source: Source.server));
     final documents = snapshots.expand((snapshot) => snapshot.docs).toList();
     for (var start = 0; start < documents.length; start += 400) {
       final batch = _firestore.batch();
@@ -539,6 +540,7 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     final batch = _firestore.batch();
     batch.delete(_schema);
     batch.delete(_legacy);
+    if (eraseKeys) batch.delete(_legacy.parent.doc('keys'));
     await batch.commit();
     _baseline = RecordCodec.encode(const AppState());
     _revisions.clear();
@@ -550,4 +552,18 @@ class FirestoreStorage implements StorageBackend, DisplayOrderSync {
     lastServerSyncAt = null;
     _latestLocalState = null;
   }
+
+  DocumentReference<Map<String, dynamic>> get _deletion =>
+      _legacy.parent.doc('deletion');
+
+  Stream<bool> watchAccountDeletion() =>
+      _deletion.snapshots(includeMetadataChanges: true).map(
+          (snapshot) => snapshot.exists && !snapshot.metadata.hasPendingWrites);
+
+  /// Persist this before deleting records so an interrupted request can resume.
+  Future<void> beginAccountDeletion() => _firestore.runTransaction((tx) async {
+        if (!(await tx.get(_deletion)).exists) {
+          tx.set(_deletion, {'startedAt': FieldValue.serverTimestamp()});
+        }
+      });
 }

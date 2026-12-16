@@ -36,10 +36,16 @@ class _CompleteAccountScreenState
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_loading || !_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     final pass = _passCtrl.text;
+    // userChanges can open the encryption screen before linkPassword returns.
+    final session = ref.read(keySessionProvider);
+    session.setPendingPassword(pass);
     final error = await ref.read(authServiceProvider).linkPassword(pass);
+    if (error != null && session.pendingPassword == pass) {
+      session.clearPendingPassword();
+    }
     if (!mounted) return;
     setState(() => _loading = false);
     if (error != null) {
@@ -47,10 +53,6 @@ class _CompleteAccountScreenState
           .showSnackBar(SnackBar(content: Text(error)));
       return;
     }
-    // Sukses: simpan sandi transien agar gerbang E2EE bisa langsung menyiapkan
-    // kunci (akun Google baru belum punya blob kunci). userChanges memancarkan
-    // hasPassword=true, gerbang auth lanjut ke SecurityUpgradeScreen.
-    ref.read(keySessionProvider).setPendingPassword(pass);
   }
 
   @override

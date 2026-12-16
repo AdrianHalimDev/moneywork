@@ -536,12 +536,10 @@ Future<void> showWishDialog(
                   children: [
                     if (isEdit)
                       TextButton.icon(
-                        onPressed: () async {
-                          Navigator.pop(context);
-                          await ref
-                              .read(appStateProvider.notifier)
-                              .deleteWish(existing.id);
-                        },
+                        onPressed: () => deleteItemWithConfirmation(context,
+                            name: existing.name,
+                            delete: () => ref.read(appStateProvider.notifier)
+                                .deleteWish(existing.id)),
                         icon: const Icon(Icons.delete_outline,
                             color: AppTheme.expense),
                         label: Text(l10n.deleteLabel,

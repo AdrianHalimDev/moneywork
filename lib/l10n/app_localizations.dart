@@ -2770,6 +2770,30 @@ abstract class AppLocalizations {
   /// **'Hapus Akun?'**
   String get deleteAccountTitle;
 
+  /// No description provided for @deleteAccountPending.
+  ///
+  /// In id, this message translates to:
+  /// **'Penghapusan akun belum selesai'**
+  String get deleteAccountPending;
+
+  /// No description provided for @deleteAccountPendingHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Masukkan kata sandi MoneyWork untuk melanjutkan penghapusan data dan akun.'**
+  String get deleteAccountPendingHint;
+
+  /// No description provided for @deleteAccountRetryError.
+  ///
+  /// In id, this message translates to:
+  /// **'Penghapusan belum selesai. Coba lagi saat tersambung ke internet.'**
+  String get deleteAccountRetryError;
+
+  /// No description provided for @resumeAccountDeletion.
+  ///
+  /// In id, this message translates to:
+  /// **'Lanjutkan penghapusan'**
+  String get resumeAccountDeletion;
+
   /// No description provided for @deletePermanently.
   ///
   /// In id, this message translates to:
@@ -3171,6 +3195,12 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Saldo akun akan disesuaikan kembali. Tindakan ini tidak bisa dibatalkan.'**
   String get deleteTransactionWarning;
+
+  /// No description provided for @deleteHistoryOnlyTransactionWarning.
+  ///
+  /// In id, this message translates to:
+  /// **'Transaksi akan dihapus dari riwayat. Saldo rekening tetap sama.'**
+  String get deleteHistoryOnlyTransactionWarning;
 
   /// No description provided for @deleteWishContributionWarning.
   ///
@@ -4486,6 +4516,12 @@ abstract class AppLocalizations {
   /// **'Total belum dibayar'**
   String get creditOutstanding;
 
+  /// No description provided for @creditOverpayment.
+  ///
+  /// In id, this message translates to:
+  /// **'Kelebihan pembayaran'**
+  String get creditOverpayment;
+
   /// No description provided for @creditClosingDay.
   ///
   /// In id, this message translates to:
@@ -4666,6 +4702,18 @@ abstract class AppLocalizations {
   /// **'Masukkan tenor dan total biaya yang disetujui bank. MoneyWork mencatat jadwalnya.'**
   String get creditPlanHint;
 
+  /// No description provided for @creditPaidPlanHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembayaran yang tercatat tetap ada. Jika pembayaran tidak lagi cocok dengan cicilan tujuan, pembayaran itu akan masuk sebagai pembayaran umum kartu. Tagihan dan progres dihitung ulang.'**
+  String get creditPaidPlanHint;
+
+  /// No description provided for @creditPlanTotal.
+  ///
+  /// In id, this message translates to:
+  /// **'Total jadwal cicilan'**
+  String get creditPlanTotal;
+
   /// No description provided for @creditInstallment.
   ///
   /// In id, this message translates to:
@@ -4701,6 +4749,12 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Belanja ini beserta jadwal cicilannya jika ada akan dihapus. Tagihan dan sisa limit akan dihitung ulang.'**
   String get creditDeletePurchaseHint;
+
+  /// No description provided for @creditDeletePaidPurchaseHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembayaran tetap tercatat di grup kartu. Jika pembayaran melebihi tagihan yang tersisa, selisihnya menjadi saldo untuk tagihan berikutnya.'**
+  String get creditDeletePaidPurchaseHint;
 
   /// No description provided for @creditDeleteSplitPurchaseHint.
   ///

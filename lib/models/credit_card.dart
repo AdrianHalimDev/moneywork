@@ -83,6 +83,9 @@ class CreditCardSettings {
   final DateTime openingMonth;
   final List<PhysicalCreditCard> cards;
 
+  double availableLimitFor(double outstanding) =>
+      (limit - outstanding).clamp(0.0, limit).toDouble();
+
   CreditCardSettings withCards(List<PhysicalCreditCard> cards) =>
       CreditCardSettings(
           limit: limit,
@@ -423,8 +426,8 @@ class CardBilling {
       charges: cycleCharges,
       bill: math.max(0.0, previousCharges + cycleCharges - billedCredits),
       futureInstallments: futureInstallments,
-      availableLimit: math.max(0.0,
-          settings.limit - math.max(0.0, bookedCharges - allPaymentsAtClose)),
+      availableLimit:
+          settings.availableLimitFor(bookedCharges - allPaymentsAtClose),
     );
   }
 

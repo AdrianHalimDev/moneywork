@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:moneywork/data/app_controller.dart';
 import 'package:moneywork/data/app_state.dart';
+import 'package:moneywork/firebase/account_deletion.dart';
 import 'package:moneywork/firebase/auth.dart';
 import 'package:moneywork/firebase/key_session.dart';
 import 'package:moneywork/l10n/app_localizations.dart';
@@ -18,6 +19,7 @@ import 'package:moneywork/models/transaction.dart';
 import 'package:moneywork/router.dart';
 import 'package:moneywork/screens/bill_splitter_screen.dart';
 import 'package:moneywork/screens/complete_account_screen.dart';
+import 'package:moneywork/screens/delete_account_screen.dart';
 import 'package:moneywork/screens/login_screen.dart';
 import 'package:moneywork/screens/unlock_screen.dart';
 import 'package:moneywork/services/app_quick_actions.dart';
@@ -30,6 +32,7 @@ import 'helpers.dart';
 const _user = AppUser(uid: 'test', email: 'test@example.com');
 final _userProvider = StateProvider<AppUser?>((_) => _user);
 final _securityProvider = StateProvider((_) => SecurityStatus.ready);
+final _pendingDeletionProvider = StateProvider<bool>((_) => false);
 
 class _Plugin extends QuickActions {
   _Plugin({this.launchAction});
@@ -134,6 +137,15 @@ void main() {
           .overrideWith((ref) => Stream.value(ref.watch(_userProvider))),
       securityStatusProvider
           .overrideWith((ref) async => ref.watch(_securityProvider)),
+      accountDeletionPendingProvider.overrideWith(
+          (ref, _) => Stream.value(ref.watch(_pendingDeletionProvider))),
+      accountDeletionActionProvider
+          .overrideWith((ref, uid) => AccountDeletionAction(
+                verifyPassword: (_) async => null,
+                markPending: () async {},
+                eraseData: () async {},
+                deleteLogin: () async => null,
+              )),
       updateServiceProvider.overrideWithValue(_NoUpdate()),
     ]);
     container.read(_userProvider.notifier).state = user;
@@ -327,6 +339,18 @@ void main() {
         TxType.income.label(lookupAppLocalizations(const Locale('id'))));
     expect(s.inbox.pending, isNull);
     expect(s.storage.saves, 0);
+  });
+
+  testWidgets('an interrupted account deletion takes priority over unlock',
+      (tester) async {
+    final s = await mount(tester, security: SecurityStatus.locked);
+    await tester.pumpAndSettle();
+    expect(find.byType(UnlockScreen), findsOneWidget);
+
+    s.container.read(_pendingDeletionProvider.notifier).state = true;
+    await tester.pumpAndSettle();
+    expect(find.byType(UnlockScreen), findsNothing);
+    expect(find.byType(PendingAccountDeletionScreen), findsOneWidget);
   });
 
   testWidgets('waits for initial load, then dispatches once', (tester) async {

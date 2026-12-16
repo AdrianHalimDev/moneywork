@@ -159,15 +159,6 @@ class KeyManager {
     await _secure.delete(key: _cacheKey(uid));
   }
 
-  /// Hapus blob kunci di server + cache. Dipanggil saat hapus akun.
-  Future<void> destroy(String uid) async {
-    _dek = null;
-    await _secure.delete(key: _cacheKey(uid));
-    if (useFirebase) {
-      await _keysDoc(uid).delete();
-    }
-  }
-
   // --- internal ---
 
   String _cacheKey(String uid) => 'mw_dek_$uid';

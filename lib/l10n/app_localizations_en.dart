@@ -1463,6 +1463,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deleteAccountTitle => 'Delete Account?';
 
   @override
+  String get deleteAccountPending => 'Account deletion is pending';
+
+  @override
+  String get deleteAccountPendingHint =>
+      'Enter your MoneyWork password to finish deleting your data and account.';
+
+  @override
+  String get deleteAccountRetryError =>
+      'Deletion could not finish. Try again when connected to the internet.';
+
+  @override
+  String get resumeAccountDeletion => 'Resume deletion';
+
+  @override
   String get deletePermanently => 'Delete Permanently';
 
   @override
@@ -1695,6 +1709,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get deleteTransactionWarning =>
       'The account balance will be adjusted accordingly. This action cannot be undone.';
+
+  @override
+  String get deleteHistoryOnlyTransactionWarning =>
+      'This transaction will be removed from history. The account balance will stay the same.';
 
   @override
   String get deleteWishContributionWarning =>
@@ -2420,6 +2438,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get creditOutstanding => 'Total outstanding';
 
   @override
+  String get creditOverpayment => 'Credit balance';
+
+  @override
   String get creditClosingDay => 'Statement closing day (1–31)';
 
   @override
@@ -2514,6 +2535,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Enter the term and total fees approved by your bank. MoneyWork records the schedule.';
 
   @override
+  String get creditPaidPlanHint =>
+      'Recorded payments stay on the card. A payment that no longer fits its installment becomes a general card payment. The bill and progress are recalculated.';
+
+  @override
+  String get creditPlanTotal => 'Total scheduled installments';
+
+  @override
   String get creditInstallment => 'Installment';
 
   @override
@@ -2532,6 +2560,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get creditDeletePurchaseHint =>
       'This purchase and any installment schedule will be deleted. The bill and available credit will be recalculated.';
+
+  @override
+  String get creditDeletePaidPurchaseHint =>
+      'Payments stay on the card group. Any amount above the remaining balance becomes credit for future bills.';
 
   @override
   String get creditDeleteSplitPurchaseHint =>

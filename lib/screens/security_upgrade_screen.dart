@@ -47,11 +47,12 @@ class _SecurityUpgradeScreenState extends ConsumerState<SecurityUpgradeScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_loading || !_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
     });
     final messenger = ScaffoldMessenger.of(context);
+    final session = ref.read(keySessionProvider);
 
     // 1) Verifikasi sandi dengan re-auth.
     final reauth = await ref
@@ -70,10 +71,8 @@ class _SecurityUpgradeScreenState extends ConsumerState<SecurityUpgradeScreen> {
         uid: widget.uid,
         password: _passCtrl.text,
       );
-      ref.read(keySessionProvider).markUnlocked(widget.uid);
-      // Picu muat ulang state agar data lama (plaintext) dibaca lalu
-      // ditulis ulang terenkripsi.
-      ref.invalidate(securityStatusProvider);
+      session.markUnlocked(widget.uid);
+      session.clearPendingPassword();
       if (!mounted) return;
       setState(() {
         _recoveryKey = recovery;
@@ -91,7 +90,10 @@ class _SecurityUpgradeScreenState extends ConsumerState<SecurityUpgradeScreen> {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     if (_recoveryKey != null) {
-      return _RecoveryKeyView(recoveryKey: _recoveryKey!);
+      return _RecoveryKeyView(
+        recoveryKey: _recoveryKey!,
+        onContinue: () => ref.invalidate(securityStatusProvider),
+      );
     }
     return Scaffold(
       body: Center(
@@ -149,8 +151,9 @@ class _SecurityUpgradeScreenState extends ConsumerState<SecurityUpgradeScreen> {
 
 /// Tampilan recovery key sekali jalan: user wajib salin/sebelum lanjut.
 class _RecoveryKeyView extends StatelessWidget {
-  const _RecoveryKeyView({required this.recoveryKey});
+  const _RecoveryKeyView({required this.recoveryKey, required this.onContinue});
   final String recoveryKey;
+  final VoidCallback onContinue;
 
   @override
   Widget build(BuildContext context) {
@@ -210,7 +213,7 @@ class _RecoveryKeyView extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 FilledButton(
-                  onPressed: () => Navigator.of(context).maybePop(),
+                  onPressed: onContinue,
                   child: Text(l10n.iHaveSavedItBtn),
                 ),
               ],

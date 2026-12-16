@@ -164,10 +164,8 @@ class AuthService {
       await user.reload();
       return null;
     } on FirebaseAuthException catch (e) {
-      // Sudah punya kata sandi sebelumnya — anggap sukses.
-      if (e.code == 'provider-already-linked' ||
-          e.code == 'credential-already-in-use') {
-        return null;
+      if (e.code == 'provider-already-linked') {
+        return reauthenticate(password, expectedUid: user.uid);
       }
       return _message(e);
     } catch (e) {
@@ -227,14 +225,19 @@ class AuthService {
 
   /// Verifikasi ulang dengan kata sandi saat ini. Wajib sebelum operasi
   /// sensitif (ganti sandi, hapus akun) bila sesi sudah lama.
-  Future<String?> reauthenticate(String currentPassword) async {
+  Future<String?> reauthenticate(String currentPassword,
+      {String? expectedUid, bool refreshToken = false}) async {
     if (!useFirebase) return 'Firebase belum diaktifkan.';
     final user = _auth.currentUser;
-    if (user == null || user.email == null) return 'Sesi tidak valid.';
+    if (user == null || user.email == null ||
+        (expectedUid != null && user.uid != expectedUid)) {
+      return 'Sesi tidak valid.';
+    }
     try {
       final cred = EmailAuthProvider.credential(
           email: user.email!, password: currentPassword);
       await user.reauthenticateWithCredential(cred);
+      if (refreshToken) await user.getIdToken(true);
       return null;
     } on FirebaseAuthException catch (e) {
       return _message(e);
@@ -268,17 +271,12 @@ class AuthService {
 
   /// Hapus akun pengguna saat ini. Pastikan data Firestore sudah dibersihkan
   /// lebih dulu (saat masih terautentikasi), lalu panggil ini.
-  Future<String?> deleteCurrentUser() async {
+  Future<String?> deleteCurrentUser(String uid) async {
     if (!useFirebase) return 'Firebase belum diaktifkan.';
     final user = _auth.currentUser;
-    if (user == null) return 'Sesi tidak valid.';
+    if (user == null || user.uid != uid) return 'Sesi tidak valid.';
     try {
-      final uid = user.uid;
       await user.delete();
-      // Hancurkan blob kunci di server + cache DEK di perangkat.
-      try {
-        await KeyManager.instance.destroy(uid);
-      } catch (_) {}
       return null;
     } on FirebaseAuthException catch (e) {
       return _message(e);

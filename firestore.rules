@@ -27,8 +27,33 @@ service cloud.firestore {
     }
 
     // Data per pengguna: hanya pemilik UID yang diautentikasi.
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    function owns(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function isDeleting(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)/data/deletion);
+    }
+
+    match /users/{uid} {
+      allow read, delete: if owns(uid);
+      allow create, update: if owns(uid) && !isDeleting(uid);
+
+      // Keep this marker so another device cannot recreate data during a retry.
+      match /data/deletion {
+        allow create: if owns(uid)
+          && request.auth.token.auth_time * 1000 >= request.time.toMillis() - 300000
+          && request.resource.data.keys().hasOnly(['startedAt'])
+          && request.resource.data.startedAt == request.time;
+      }
+
+      match /{collection}/{id}/{rest=**} {
+        allow read: if owns(uid);
+        allow create, update: if owns(uid)
+          && (collection != 'data' || id != 'deletion')
+          && !isDeleting(uid);
+        allow delete: if owns(uid) && (collection != 'data' || id != 'deletion');
+      }
     }
 
     // Metadata aplikasi (seperti info versi rilis OTA) boleh dibaca oleh siapa saja.

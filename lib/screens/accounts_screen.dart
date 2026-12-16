@@ -501,13 +501,7 @@ class _TransactionsTable extends ConsumerWidget {
                                     : Theme.of(context)
                                         .colorScheme
                                         .onSurface))),
-                    DataCell(IconButton(
-                        tooltip: l10n.deleteLabel,
-                        icon: const Icon(Icons.delete_outline, size: 19),
-                        onPressed: state.usesArchivedAccount(tx)
-                            ? null
-                            : () => _TxRow(tx: tx, state: state)
-                                ._requestDelete(context, ref))),
+                    DataCell(_TransactionDeleteButton(tx: tx, state: state)),
                   ]),
           ],
         ));
@@ -546,12 +540,12 @@ class _TxRow extends ConsumerWidget {
             if (tx.category.isNotEmpty) tx.category,
             _accountName(tx.accountId),
           ].join(' · ');
-    final archived = state.usesArchivedAccount(tx);
+    final canDelete = _canDeleteTransaction(state, tx);
 
     return Dismissible(
       key: ValueKey(tx.id),
       direction:
-          archived ? DismissDirection.none : DismissDirection.endToStart,
+          canDelete ? DismissDirection.endToStart : DismissDirection.none,
       background: Container(
         alignment: Alignment.centerRight,
         color: AppTheme.expense.withValues(alpha: 0.12),
@@ -559,7 +553,7 @@ class _TxRow extends ConsumerWidget {
         child: const Icon(Icons.delete_outline, color: AppTheme.expense),
       ),
       confirmDismiss: (_) async {
-        await _requestDelete(context, ref);
+        await _requestTransactionDeletion(context, ref, tx);
         return false;
       },
       child: ListTile(
@@ -569,77 +563,137 @@ class _TxRow extends ConsumerWidget {
             ? tx.type.label(AppLocalizations.of(context)!)
             : tx.note),
         subtitle: Text(subtitle),
-        trailing: Text(formatVisibleMoney(ref, tx.signedAmount, signed: true),
-            style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-        // Geser ke kiri untuk hapus, atau tahan (long-press) bila gestur geser
-        // sulit — keduanya melalui konfirmasi yang sama.
-        onLongPress: archived ? null : () => _requestDelete(context, ref),
+        trailing: _TransactionTrailing(
+            tx: tx, state: state, amount: tx.signedAmount, color: color),
+        onLongPress: canDelete
+            ? () => _requestTransactionDeletion(context, ref, tx)
+            : null,
       ),
     );
   }
+}
 
-  Future<void> _requestDelete(BuildContext context, WidgetRef ref) async {
-    final ctrl = ref.read(appStateProvider.notifier);
-    final l10n = AppLocalizations.of(context)!;
-    final messenger = ScaffoldMessenger.of(context);
-    final candidates = ctrl.legacyWishlistMatches(tx);
-    final linkedWish = state.wishlist.any((wish) => wish.id == tx.linkedWishId);
-    String? legacyWishId;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: Text('${l10n.deleteLabel}?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(linkedWish
-                  ? l10n.deleteWishContributionWarning
-                  : l10n.deleteTransactionWarning),
-              if (candidates.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(l10n.deleteLegacyWishContributionHint),
-                DropdownButton<String>(
-                  isExpanded: true,
-                  value: legacyWishId,
-                  hint: Text(l10n.deleteLegacyWishOnlyTransaction),
-                  items: [
-                    DropdownMenuItem(
-                        child: Text(l10n.deleteLegacyWishOnlyTransaction)),
-                    for (final wish in candidates)
-                      DropdownMenuItem(
-                        value: wish.id,
-                        child: Text(
-                          '${wish.name} · ${Fmt.date(wish.createdAt)}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (id) => setState(() => legacyWishId = id),
-                ),
-              ],
-            ],
+bool _canDeleteTransaction(AppState state, Transaction tx) =>
+    !state.usesArchivedAccount(tx) &&
+    tx.investmentMovement?.kind.isDeposit != true;
+
+class _TransactionDeleteButton extends ConsumerWidget {
+  const _TransactionDeleteButton({required this.tx, required this.state});
+
+  final Transaction tx;
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => IconButton(
+        key: ValueKey('delete-transaction-${tx.id}'),
+        tooltip: AppLocalizations.of(context)!.deleteLabel,
+        icon: const Icon(Icons.delete_outline, size: 19),
+        onPressed: _canDeleteTransaction(state, tx)
+            ? () => _requestTransactionDeletion(context, ref, tx)
+            : null,
+      );
+}
+
+class _TransactionTrailing extends ConsumerWidget {
+  const _TransactionTrailing(
+      {required this.tx,
+      required this.state,
+      required this.amount,
+      required this.color});
+
+  final Transaction tx;
+  final AppState state;
+  final double amount;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ConstrainedBox(
+        constraints:
+            BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .44),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+            child: Text(formatVisibleMoney(ref, amount, signed: true),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: color, fontWeight: FontWeight.w600)),
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogCtx, false),
-                child: Text(l10n.cancelButton)),
-            FilledButton(
-                onPressed: () => Navigator.pop(dialogCtx, true),
-                child: Text(l10n.deleteLabel)),
+          if (_canDeleteTransaction(state, tx))
+            _TransactionDeleteButton(tx: tx, state: state),
+        ]),
+      );
+}
+
+Future<void> _requestTransactionDeletion(
+    BuildContext context, WidgetRef ref, Transaction tx) async {
+  final ctrl = ref.read(appStateProvider.notifier);
+  final l10n = AppLocalizations.of(context)!;
+  final messenger = ScaffoldMessenger.of(context);
+  final state = ref.read(appStateProvider).valueOrNull;
+  if (state == null || !_canDeleteTransaction(state, tx)) return;
+  final candidates = ctrl.legacyWishlistMatches(tx);
+  final linkedWish = state.wishlist.any((wish) => wish.id == tx.linkedWishId);
+  String? legacyWishId;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogCtx) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text('${l10n.deleteLabel}?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(linkedWish
+                ? l10n.deleteWishContributionWarning
+                : tx.balanceApplied
+                    ? l10n.deleteTransactionWarning
+                    : l10n.deleteHistoryOnlyTransactionWarning),
+            if (candidates.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(l10n.deleteLegacyWishContributionHint),
+              DropdownButton<String>(
+                isExpanded: true,
+                value: legacyWishId,
+                hint: Text(l10n.deleteLegacyWishOnlyTransaction),
+                items: [
+                  DropdownMenuItem(
+                      child: Text(l10n.deleteLegacyWishOnlyTransaction)),
+                  for (final wish in candidates)
+                    DropdownMenuItem(
+                      value: wish.id,
+                      child: Text(
+                        '${wish.name} · ${Fmt.date(wish.createdAt)}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (id) => setState(() => legacyWishId = id),
+              ),
+            ],
           ],
         ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, false),
+              child: Text(l10n.cancelButton)),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogCtx, true),
+              child: Text(l10n.deleteLabel)),
+        ],
       ),
-    );
-    if (confirmed != true || !context.mounted) return;
-    try {
-      await ctrl.deleteTransaction(tx.id, legacyWishId: legacyWishId);
-    } catch (error) {
-      if (messenger.mounted) {
-        messenger.showSnackBar(
-            SnackBar(content: Text('${l10n.snackFailed} $error')));
-      }
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+  final latest = ref.read(appStateProvider).valueOrNull;
+  if (latest?.transactions.any((row) => identical(row, tx)) != true) {
+    messenger.showSnackBar(SnackBar(content: Text(l10n.creditHistoryChanged)));
+    return;
+  }
+  try {
+    await ctrl.deleteTransaction(tx.id, legacyWishId: legacyWishId);
+  } catch (error) {
+    if (messenger.mounted) {
+      messenger
+          .showSnackBar(SnackBar(content: Text('${l10n.snackFailed} $error')));
     }
   }
 }
@@ -1305,11 +1359,8 @@ class _AccountHistoryRow extends ConsumerWidget {
         if (tx.statementMatchKeys.containsKey(accountId)) l10n.statementVerified,
         Fmt.date(tx.date),
       ].join(' · ')),
-      trailing: ConstrainedBox(
-          constraints:
-              BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .38),
-          child: Text(formatVisibleMoney(ref, amount, signed: true),
-              style: TextStyle(color: color, fontWeight: FontWeight.w600))),
+      trailing: _TransactionTrailing(
+          tx: tx, state: state, amount: amount, color: color),
     ));
   }
 }

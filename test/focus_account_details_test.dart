@@ -89,7 +89,94 @@ void main() {
     return container;
   }
 
+  testWidgets('history-only import can be edited and deleted without funds',
+      (tester) async {
+    final initial = _fixture();
+    final history = initial.transactions[1].copyWith(
+        amount: 500000, balanceApplied: false, statementImportKey: 'pdf-row');
+    final container = await mount(tester, 1280,
+        initial: initial.copyWith(transactions: [history]));
+    AppState state() => container.read(appStateProvider).requireValue;
+    final l10n =
+        AppLocalizations.of(tester.element(find.byType(AccountDetailsScreen)))!;
+
+    await tester.tap(find.text(history.note));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('transaction-note')), 'Impor lama');
+    await tester.tap(find.byKey(const ValueKey('transaction-save')));
+    await tester.pumpAndSettle();
+    expect(state().transactions.single.note, 'Impor lama');
+    expect(state().transactions.single.statementImportKey, 'pdf-row');
+    expect(state().accounts.first.balance, 120000);
+
+    await tester.tap(find.byKey(const ValueKey('delete-transaction-expense')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.deleteHistoryOnlyTransactionWarning), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, l10n.deleteLabel));
+    await tester.pumpAndSettle();
+    expect(state().transactions, isEmpty);
+    expect(state().accounts.first.balance, 120000);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final width in [390.0, 1280.0]) {
+    testWidgets('account history removes transfers and expenses at $width',
+        (tester) async {
+      final initial = _fixture();
+      final fee = Transaction(
+          id: 'incoming-fee',
+          type: TxType.expense,
+          amount: 1500,
+          accountId: 'wallet',
+          date: initial.transactions.first.date,
+          linkedTransferId: 'incoming');
+      final container = await mount(tester, width,
+          initial:
+              initial.copyWith(transactions: [...initial.transactions, fee]));
+      AppState state() => container.read(appStateProvider).requireValue;
+      final controller = container.read(appStateProvider.notifier);
+      expect(
+          await controller.updateTransaction(
+              id: fee.id,
+              type: fee.type,
+              amount: fee.amount,
+              accountId: fee.accountId,
+              note: 'Biaya transfer terkoreksi'),
+          isNull);
+      await tester.pumpAndSettle();
+      final detail = find.byKey(const ValueKey('account-detail-bank'));
+      final l10n = AppLocalizations.of(tester.element(detail))!;
+      final transferAction =
+          find.byKey(const ValueKey('delete-transaction-incoming'));
+
+      await tester.tap(transferAction);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.deleteTransactionWarning), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, l10n.cancelButton));
+      await tester.pumpAndSettle();
+      expect(state().transactions, hasLength(4));
+
+      await tester.tap(transferAction);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, l10n.deleteLabel));
+      await tester.pumpAndSettle();
+      expect(find.text('Transfer masuk'), findsNothing);
+      expect(state().transactions.map((tx) => tx.id), ['expense', 'unrelated']);
+      expect(state().accounts.first.balance, 110000);
+      expect(state().accounts.last.balance, 36500);
+
+      await tester
+          .tap(find.byKey(const ValueKey('delete-transaction-expense')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, l10n.deleteLabel));
+      await tester.pumpAndSettle();
+      expect(state().accounts.first.balance, 117000);
+      expect(state().transactions.single.id, 'unrelated');
+      expect(find.text(l10n.noTransactionsMessage), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('account tap opens live details and relative history at $width',
         (tester) async {
       final container = await mount(tester, width);
@@ -224,6 +311,8 @@ void main() {
     expect(state.recurring.single.enabled, isFalse);
     expect(state.netWorth, 25000);
     expect(find.text('Transfer masuk'), findsOneWidget);
+    expect(find.byKey(const ValueKey('delete-transaction-incoming')),
+        findsNothing);
     expect(find.text(l10n.focusRecordHere), findsNothing);
     Navigator.of(tester.element(detail)).pop();
     await tester.pumpAndSettle();

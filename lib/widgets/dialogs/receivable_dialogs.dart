@@ -6,6 +6,7 @@ import '../../core/formatters.dart';
 import '../../core/theme.dart';
 import '../../data/app_controller.dart';
 import '../../models/receivable.dart';
+import '../common.dart';
 
 // ============================================================================
 // Dialog: terima pembayaran gabungan dari satu orang (alokasi FIFO)
@@ -379,12 +380,10 @@ class _ReceivableDialogSheetState
               children: [
                 if (isEdit)
                   TextButton.icon(
-                    onPressed: () async {
-                      Navigator.pop(context);
-                      await ref
-                          .read(appStateProvider.notifier)
-                          .deleteReceivable(widget.existing!.id);
-                    },
+                    onPressed: () => deleteItemWithConfirmation(context,
+                        name: widget.existing!.personName,
+                        delete: () => ref.read(appStateProvider.notifier)
+                            .deleteReceivable(widget.existing!.id)),
                     icon: const Icon(Icons.delete_outline,
                         color: AppTheme.expense),
                     label: Text(l10n.deleteLabel,

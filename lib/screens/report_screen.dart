@@ -481,6 +481,12 @@ class _AssetPie extends StatelessWidget {
         state.totalReceivable,
         Colors.teal
       ),
+      if (state.totalCardCredit > 0)
+        (
+          AppLocalizations.of(context)!.creditOverpayment,
+          state.totalCardCredit,
+          Theme.of(context).colorScheme.tertiary
+        ),
     ].where((e) => e.$2 > 0).toList();
 
     if (data.isEmpty) {

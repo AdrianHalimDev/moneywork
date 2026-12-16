@@ -1,5 +1,59 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
+
+/// Keep the editor open until the user confirms and the deletion succeeds.
+Future<void> deleteItemWithConfirmation(
+  BuildContext context, {
+  required String name,
+  required Future<void> Function() delete,
+}) async {
+  final l10n = AppLocalizations.of(context)!;
+  var deleting = false;
+  var failed = false;
+  final deleted = await showDialog<bool>(
+    context: context,
+    builder: (_) => StatefulBuilder(builder: (dialogContext, setDialog) {
+      return PopScope(
+        canPop: !deleting,
+        child: AlertDialog(
+          title: Text('${l10n.deleteLabel}?'),
+          content: Text(failed ? '$name\n\n${l10n.snackFailed}' : name),
+          actions: [
+            TextButton(
+              onPressed: deleting ? null : () => Navigator.pop(dialogContext),
+              child: Text(l10n.cancelButton),
+            ),
+            FilledButton(
+              onPressed: deleting
+                  ? null
+                  : () async {
+                      if (deleting) return;
+                      setDialog(() => deleting = true);
+                      try {
+                        await delete();
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext, true);
+                        }
+                      } catch (_) {
+                        if (dialogContext.mounted) {
+                          setDialog(() {
+                            deleting = false;
+                            failed = true;
+                          });
+                        }
+                      }
+                    },
+              child: Text(l10n.deleteLabel),
+            ),
+          ],
+        ),
+      );
+    }),
+  );
+  if (deleted == true && context.mounted) Navigator.pop(context);
+}
+
 /// Tampilan kosong yang ramah saat belum ada data.
 class EmptyState extends StatelessWidget {
   const EmptyState({
@@ -148,13 +202,14 @@ class _PasswordFieldState extends State<PasswordField> {
         labelText: widget.labelText,
         prefixIcon: widget.prefixIcon,
         suffixIcon: IconButton(
-          icon: Icon(
-              _obscured ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-          tooltip: _obscured ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi',
+          icon: Icon(_obscured
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined),
+          tooltip:
+              _obscured ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi',
           onPressed: () => setState(() => _obscured = !_obscured),
         ),
       ),
     );
   }
 }
-

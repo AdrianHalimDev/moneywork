@@ -48,6 +48,7 @@ class ReceiptAssignScreen extends StatefulWidget {
 }
 
 class _ReceiptAssignScreenState extends State<ReceiptAssignScreen> {
+  bool _openingSplitBill = false;
   int _step = 0; // 0 = jumlah orang, 1 = nama, 2 = assign items
   int _personCount = 2;
   final List<TextEditingController> _nameControllers = [];
@@ -121,7 +122,9 @@ class _ReceiptAssignScreenState extends State<ReceiptAssignScreen> {
     return (receiptQty - _totalAssignedQty(itemIdx)).clamp(0, receiptQty);
   }
 
-  void _finish() {
+  Future<void> _finish() async {
+    if (_openingSplitBill) return;
+    _openingSplitBill = true;
     // 1. Buat initialPeople dari hasil assign
     final people = <PersonAssignment>[];
     for (var p = 0; p < _personCount; p++) {
@@ -155,9 +158,9 @@ class _ReceiptAssignScreenState extends State<ReceiptAssignScreen> {
       }
     }
 
-    Navigator.pushReplacement(
+    final saved = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
+      MaterialPageRoute<bool>(
         builder: (_) => BillSplitterScreen(
           initialPeople: people,
           initialSharedItems:
@@ -169,6 +172,7 @@ class _ReceiptAssignScreenState extends State<ReceiptAssignScreen> {
         ),
       ),
     );
+    if (mounted) Navigator.pop(context, saved);
   }
 
   @override

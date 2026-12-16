@@ -575,12 +575,10 @@ Future<void> showRecurringDialog(
                     children: [
                       if (isEdit)
                         TextButton.icon(
-                          onPressed: () async {
-                            Navigator.pop(context);
-                            await ref
-                                .read(appStateProvider.notifier)
-                                .deleteRecurring(existing.id);
-                          },
+                          onPressed: () => deleteItemWithConfirmation(context,
+                              name: existing.label,
+                              delete: () => ref.read(appStateProvider.notifier)
+                                  .deleteRecurring(existing.id)),
                           icon: const Icon(Icons.delete_outline,
                               color: AppTheme.expense),
                           label: Text(l10n.deleteLabel,

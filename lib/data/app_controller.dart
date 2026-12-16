@@ -168,6 +168,7 @@ class AppController extends AsyncNotifier<AppState> {
     _saving = false;
     _saveTask = null;
     _refreshing = false;
+    _pausingForAccountDeletion = false;
     _checkingServer = false;
     _staging = 0;
     _stagingCardChange = false;
@@ -236,6 +237,9 @@ class AppController extends AsyncNotifier<AppState> {
       {bool cardChange = false, bool linkedChange = false}) async {
     final session = _session;
     final atomic = cardChange || linkedChange;
+    if (_pausingForAccountDeletion) {
+      throw StateError('Penghapusan akun sedang berlangsung.');
+    }
     if (_refreshing) {
       throw StateError('Data sedang dimuat ulang. Coba lagi setelah selesai.');
     }
@@ -322,9 +326,11 @@ class AppController extends AsyncNotifier<AppState> {
   AppState? _pendingSave;
   bool _saving = false;
   Future<void>? _saveTask;
+  bool _pausingForAccountDeletion = false;
 
   bool get canReloadSafely =>
       !_disposed &&
+      !_pausingForAccountDeletion &&
       !_saving &&
       !_refreshing &&
       _staging == 0 &&
@@ -668,17 +674,28 @@ class AppController extends AsyncNotifier<AppState> {
     ));
   }
 
-  /// Hapus seluruh data pengguna dari penyimpanan dan reset state.
-  /// Dipakai saat menghapus akun.
-  Future<void> clearAllData() async {
-    // Tunggu tulisan yang sudah berjalan agar tidak menulis ulang data
-    // sesudah seluruh dokumen dihapus.
-    if (_saveTask case final task?) await task;
-    _pendingSave = null;
-    await _storage.clear();
-    state = const AsyncData(AppState());
-    _setSyncStatus(const SyncStatus(SyncPhase.synced, savedOnDevice: true));
+  Future<void> whilePausingForAccountDeletion(
+      Future<void> Function() deleteAccount) async {
+    if (_pausingForAccountDeletion || _staging > 0 || _refreshing) {
+      throw StateError('Tunggu perubahan yang sedang disimpan.');
+    }
+    final session = _session;
+    _pausingForAccountDeletion = true;
+    try {
+      if (_saveTask case final task?) await task;
+      if (!_inSession(session)) throw StateError('Sesi akun berubah.');
+      await deleteAccount();
+    } finally {
+      if (_inSession(session)) _pausingForAccountDeletion = false;
+    }
   }
+
+  Future<void> clearAllData() => whilePausingForAccountDeletion(() async {
+        _pendingSave = null;
+        await _storage.clear();
+        state = const AsyncData(AppState());
+        _setSyncStatus(const SyncStatus(SyncPhase.synced, savedOnDevice: true));
+      });
 
   // ---------------------------------------------------------------------------
   // Akun
@@ -1030,7 +1047,8 @@ class AppController extends AsyncNotifier<AppState> {
         (type != TxType.expense ||
             !amount.isFinite ||
             amount <= 0 ||
-            amount > linkedCard.remaining + oldTx.amount ||
+            (amount > oldTx.amount &&
+                amount > linkedCard.remaining + oldTx.amount) ||
             (date != null && !_isPostedCardDate(date)))) {
       return 'Jumlah atau tanggal pembayaran kartu tidak valid.';
     }
@@ -1090,7 +1108,7 @@ class AppController extends AsyncNotifier<AppState> {
 
     // --- 2. Apply new transaction ---
     final fee = type == TxType.transfer && adminFee > 0 ? adminFee : 0.0;
-    if (type != TxType.income) {
+    if (oldTx.balanceApplied && type != TxType.income) {
       final source = accounts.firstWhere((a) => a.id == accountId);
       if (amount + fee > source.balance) {
         return 'Saldo ${source.name} tidak cukup. Tersedia ${Fmt.rupiah(source.balance)}.';
@@ -1111,6 +1129,7 @@ class AppController extends AsyncNotifier<AppState> {
       cardInstallment: oldTx.cardInstallment,
       isCardPayment: oldTx.isCardPayment,
       linkedReceivableId: oldTx.linkedReceivableId,
+      linkedTransferId: oldTx.linkedTransferId,
       linkedWishId: oldTx.linkedWishId,
       recurringId: oldTx.recurringId,
       balanceApplied: oldTx.balanceApplied,
@@ -2438,7 +2457,7 @@ class AppController extends AsyncNotifier<AppState> {
   }) async {
     final card = _managedCard(purchase.cardId);
     if (card == null) return 'Kartu kredit tidak ditemukan.';
-    final error = _canChangePurchase(card, purchase);
+    final error = _canChangePurchase(card, purchase, checkPayment: false);
     if (error != null) return error;
     final bill = billingMonth(firstBill);
     final regularBill = purchase.regularBill;
@@ -2456,14 +2475,15 @@ class AppController extends AsyncNotifier<AppState> {
                 monthsBetween(regularBill, bill) > 60))) {
       return 'Periksa tenor, nominal, biaya, dan bulan cicilan pertama.';
     }
-    await _replacePurchase(card, purchase, updated);
+    await _replacePurchase(card, purchase, updated,
+        transactions: _retargetCardPayments(purchase, updated));
     return null;
   }
 
   Future<String?> deleteCardPurchase(CardPurchase purchase) async {
     final card = _managedCard(purchase.cardId);
     if (card == null) return 'Kartu kredit tidak ditemukan.';
-    final error = _canChangePurchase(card, purchase);
+    final error = _canChangePurchase(card, purchase, checkPayment: false);
     if (error != null) return error;
     final current = _current;
     final related = current.receivables
@@ -2475,12 +2495,53 @@ class AppController extends AsyncNotifier<AppState> {
       return 'Batalkan penerimaan piutang Split Bill sebelum menghapus belanja kartu ini.';
     }
     await _replacePurchase(card, purchase, null,
+        transactions: _retargetCardPayments(purchase, null),
         receivables: related.isEmpty
             ? null
             : current.receivables
                 .where((item) => !related.contains(item.id))
                 .toList());
     return null;
+  }
+
+  List<Transaction>? _retargetCardPayments(
+      CardPurchase purchase, CardPurchase? updated) {
+    final paymentsByIndex = <int, List<Transaction>>{};
+    for (final payment in _current.paymentsFor(purchase.cardId)) {
+      final target = payment.cardInstallment;
+      if (target == null || target.purchaseId != purchase.id) continue;
+      (paymentsByIndex[target.index] ??= []).add(payment);
+    }
+
+    final replacements = <String, Transaction>{};
+    for (final MapEntry(key: index, value: payments)
+        in paymentsByIndex.entries) {
+      // Preserve the installment number shown on the statement when possible.
+      final newIndex = purchase.installmentNumber(index) -
+          (updated?.paidBeforeTracking ?? 0) -
+          1;
+      final paid = payments.fold(0.0, (sum, payment) => sum + payment.amount);
+      if (updated == null ||
+          !updated.isInstallment ||
+          newIndex < 0 ||
+          newIndex >= updated.installments ||
+          paid > updated.chargeAt(newIndex) + 0.000001) {
+        for (final payment in payments) {
+          replacements[payment.id] =
+              payment.copyWith(clearCardInstallment: true);
+        }
+      } else if (index != newIndex) {
+        for (final payment in payments) {
+          replacements[payment.id] = payment.copyWith(
+              cardInstallment: (purchaseId: purchase.id, index: newIndex));
+        }
+      }
+    }
+    if (replacements.isEmpty) return null;
+    return [
+      for (final transaction in _current.transactions)
+        replacements[transaction.id] ?? transaction,
+    ];
   }
 
   double _splitReceivablesTotal(String purchaseId) {
@@ -2516,7 +2577,7 @@ class AppController extends AsyncNotifier<AppState> {
 
   Future<void> _replacePurchase(
       Debt card, CardPurchase? old, CardPurchase? next,
-      {List<Receivable>? receivables}) {
+      {List<Receivable>? receivables, List<Transaction>? transactions}) {
     return _saveCard(
       card.copyWith(
           remaining: card.remaining + ((next?.total ?? 0) - (old?.total ?? 0))),
@@ -2526,11 +2587,14 @@ class AppController extends AsyncNotifier<AppState> {
         if (next != null) next,
       ],
       receivables: receivables,
+      transactions: transactions,
     );
   }
 
   Future<void> _saveCard(Debt card,
-          {List<CardPurchase>? purchases, List<Receivable>? receivables}) =>
+          {List<CardPurchase>? purchases,
+          List<Receivable>? receivables,
+          List<Transaction>? transactions}) =>
       _commit(
           _current.copyWith(
             debts: [
@@ -2540,9 +2604,10 @@ class AppController extends AsyncNotifier<AppState> {
             ],
             cardPurchases: purchases,
             receivables: receivables,
+            transactions: transactions,
           ),
           cardChange: true,
-          linkedChange: receivables != null);
+          linkedChange: receivables != null || transactions != null);
 
   // ---------------------------------------------------------------------------
   // Piutang (uang yang dipinjam orang lain ke kita)
@@ -2740,13 +2805,37 @@ class AppController extends AsyncNotifier<AppState> {
     return null;
   }
 
-  /// rekening. Bagian tiap teman ([shares]) dicatat sebagai piutang dengan
-  /// uang keluar (talangan), dan bagian kita sendiri ([ownerShare]) dicatat
-  /// sebagai pengeluaran biasa. Semua dilakukan atomik.
-  ///
-  /// Net worth tetap untuk porsi teman (kas turun, piutang naik) dan berkurang
-  /// untuk porsi kita (pengeluaran nyata). Mengembalikan `null` bila berhasil,
-  /// atau pesan error.
+  /// Catat semua bagian teman dalam satu penyimpanan, tanpa mendebit rekening.
+  Future<String?> saveSplitBillReceivables({
+    required List<({String name, double amount})> shares,
+    String notePrefix = 'Split bill',
+  }) async {
+    if (shares.isEmpty ||
+        shares.any((share) =>
+            share.name.trim().isEmpty ||
+            !share.amount.isFinite ||
+            share.amount <= 0)) {
+      return 'Periksa nama dan nominal bagian teman.';
+    }
+    final when = DateTime.now();
+    final note = '$notePrefix ${Fmt.date(when)}';
+    await _commit(
+        _current.copyWith(receivables: [
+          ..._current.receivables,
+          for (final share in shares)
+            Receivable(
+              id: _uuid.v4(),
+              personName: share.name.trim(),
+              remaining: share.amount,
+              note: note,
+              createdAt: when,
+            ),
+        ]),
+        linkedChange: true);
+    return null;
+  }
+
+  /// Catat talangan dan pengeluaran bagian sendiri dari rekening yang sama.
   Future<String?> splitBillPayment({
     required String fundingAccountId,
     required List<({String name, double amount})> shares,
@@ -2813,11 +2902,13 @@ class AppController extends AsyncNotifier<AppState> {
       accounts = _applyTx(accounts, tx);
     }
 
-    await _commit(_current.copyWith(
-      accounts: accounts,
-      transactions: [...newTxns, ..._current.transactions],
-      receivables: [..._current.receivables, ...newReceivables],
-    ));
+    await _commit(
+        _current.copyWith(
+          accounts: accounts,
+          transactions: [...newTxns, ..._current.transactions],
+          receivables: [..._current.receivables, ...newReceivables],
+        ),
+        linkedChange: true);
     return null;
   }
 

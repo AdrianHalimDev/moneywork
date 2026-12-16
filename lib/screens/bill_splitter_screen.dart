@@ -62,6 +62,7 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
   // Diskon dibagi rata ke tiap orang (true) atau proporsional ke pesanan.
   bool _splitDiscountEvenly = true;
   bool _savingSplitBill = false;
+  bool _savedSplitBill = false;
 
   @override
   void initState() {
@@ -323,7 +324,7 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
   }
 
   Future<void> _saveToReceivables(BillResult result) async {
-    if (_savingSplitBill) return;
+    if (_savingSplitBill || _savedSplitBill) return;
     final l10n = AppLocalizations.of(context)!;
     final messenger = ScaffoldMessenger.of(context);
     final friends = <BillShare>[];
@@ -386,20 +387,16 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
         success = l10n.receivableSavedDeducted(
             friends.length.toString(), Fmt.rupiah(friendsTotal + ownerShare));
       } else {
-        final note = '${l10n.splitBillNotePrefix} ${Fmt.date(DateTime.now())}';
-        for (final friend in friends) {
-          await controller.addReceivable(
-            personName: friend.name,
-            remaining: friend.total,
-            note: note,
-          );
-        }
-        error = null;
+        error = await controller.saveSplitBillReceivables(
+            shares: shares, notePrefix: l10n.splitBillNotePrefix);
         success = l10n.receivableSavedOnly(friends.length.toString());
       }
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text(error ?? success)));
-      if (error == null) Navigator.of(context).pop();
+      if (error == null) {
+        _savedSplitBill = true;
+        Navigator.of(context).pop(true);
+      }
     } catch (_) {
       if (mounted) {
         messenger.showSnackBar(SnackBar(content: Text(l10n.snackFailed)));
@@ -517,7 +514,7 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
   @override
   Widget build(BuildContext context) {
     final result = _compute();
-    return Scaffold(
+    final screen = Scaffold(
       appBar: AppBar(title: Text(AppLocalizations.of(context)!.tabSplitBill)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _addPerson,
@@ -551,6 +548,7 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
         ],
       ),
     );
+    return PopScope(canPop: !_savingSplitBill, child: screen);
   }
 
   Widget _personCard(_PersonEntry p) {
@@ -862,7 +860,9 @@ class _BillSplitterScreenState extends ConsumerState<BillSplitterScreen> {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: result.grandTotal > 0 && !_savingSplitBill
+                onPressed: result.grandTotal > 0 &&
+                        !_savingSplitBill &&
+                        !_savedSplitBill
                     ? () => _saveToReceivables(result)
                     : null,
                 icon: const Icon(Icons.save_alt),

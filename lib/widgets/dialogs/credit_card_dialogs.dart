@@ -51,11 +51,12 @@ Future<DateTime?> showCardPurchase(BuildContext context, Debt card,
             prefilledAmount: prefilledAmount,
             canChangeAmountAndDate: canChangeAmountAndDate));
 
-Future<void> showCardInstallments(
-        BuildContext context, CardPurchase purchase) =>
+Future<void> showCardInstallments(BuildContext context, CardPurchase purchase,
+        {required bool hasPayments}) =>
     showDialog<void>(
         context: context,
-        builder: (_) => _InstallmentDialog(purchase: purchase));
+        builder: (_) =>
+            _InstallmentDialog(purchase: purchase, hasPayments: hasPayments));
 
 Future<void> showCardPaymentEditor(BuildContext context, Transaction payment) =>
     showDialog<void>(
@@ -847,8 +848,9 @@ Widget _billMonthPicker(BuildContext context, DateTime first, DateTime selected,
 }
 
 class _InstallmentDialog extends ConsumerStatefulWidget {
-  const _InstallmentDialog({required this.purchase});
+  const _InstallmentDialog({required this.purchase, required this.hasPayments});
   final CardPurchase purchase;
+  final bool hasPayments;
 
   @override
   ConsumerState<_InstallmentDialog> createState() => _InstallmentDialogState();
@@ -898,6 +900,7 @@ class _InstallmentDialogState extends _CardFormState<_InstallmentDialog> {
       [
         Text(purchase.merchant, style: Theme.of(context).textTheme.titleMedium),
         Text(l10n.creditPlanHint),
+        if (widget.hasPayments) Text(l10n.creditPaidPlanHint),
         intField(_term, l10n.creditPlanMonths, 2, 60,
             onChanged: (_) => setState(() {})),
         intField(_previouslyPaid, l10n.creditPreviouslyPaid, 0, 59,
@@ -911,7 +914,7 @@ class _InstallmentDialogState extends _CardFormState<_InstallmentDialog> {
             enabled ? (date) => setState(() => _firstBill = date) : null),
         if (preview.isInstallment && preview.hasValidInstallments) ...[
           Text(
-              '${l10n.creditOutstanding} · ${Fmt.rupiah(preview.total.toDouble())}'),
+              '${l10n.creditPlanTotal} · ${Fmt.rupiah(preview.total.toDouble())}'),
           Text(
               '${l10n.creditInstallment} · ${Fmt.rupiah(preview.chargeAt(0).toDouble())}'
               '${preview.chargeAt(0) == preview.chargeAt(months - 1) ? '' : ' – ${Fmt.rupiah(preview.chargeAt(months - 1).toDouble())}'}'),

@@ -13,7 +13,7 @@ import '../institution_logo.dart';
 
 /// A keyboard-safe editor shared by the mobile application and the website.
 /// Account selections always refer to IDs, independently of display ordering.
-Future<void> showFocusTransactionEditor(
+Future<bool> showFocusTransactionEditor(
   BuildContext context,
   WidgetRef ref,
   AppState state, {
@@ -21,6 +21,7 @@ Future<void> showFocusTransactionEditor(
   Transaction? existing,
   String? initialAccountId,
   List<Account>? allowedSourceAccounts,
+  bool allowDragToDismiss = true,
   TxType initialType = TxType.expense,
 }) async {
   final l10n = AppLocalizations.of(context)!;
@@ -28,14 +29,14 @@ Future<void> showFocusTransactionEditor(
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(l10n.reactivateAccountToEditTransaction),
     ));
-    return;
+    return false;
   }
   final sourceAccounts = allowedSourceAccounts ?? state.orderedAccounts;
   if (sourceAccounts.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(l10n.transactionNoAccounts),
     ));
-    return;
+    return false;
   }
   final desktop = MediaQuery.sizeOf(context).width >= 840;
   Widget editor() => _TransactionEditor(
@@ -48,7 +49,7 @@ Future<void> showFocusTransactionEditor(
         desktop: desktop,
       );
   if (desktop) {
-    await showDialog<void>(
+    final saved = await showDialog<bool>(
       context: context,
       useRootNavigator: true,
       builder: (context) {
@@ -66,12 +67,14 @@ Future<void> showFocusTransactionEditor(
         );
       },
     );
+    return saved == true;
   } else {
-    await showModalBottomSheet<void>(
+    final saved = await showModalBottomSheet<bool>(
       context: context,
       useRootNavigator: true,
       useSafeArea: true,
       isScrollControlled: true,
+      enableDrag: allowDragToDismiss,
       showDragHandle: false,
       clipBehavior: Clip.antiAlias,
       builder: (context) => LayoutBuilder(builder: (context, constraints) {
@@ -85,6 +88,7 @@ Future<void> showFocusTransactionEditor(
         );
       }),
     );
+    return saved == true;
   }
 }
 
@@ -223,7 +227,7 @@ class _TransactionEditorState extends ConsumerState<_TransactionEditor> {
             );
       if (!mounted) return;
       if (error == null) {
-        Navigator.of(context).pop();
+        Navigator.of(context).pop(true);
       } else {
         setState(() {
           _error = error;

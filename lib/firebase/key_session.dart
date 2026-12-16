@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../firebase/auth.dart';
+import 'firestore_storage.dart';
 import 'key_manager.dart';
 
 /// Menahan status pembukaan kunci E2EE selama sesi.
@@ -51,10 +52,17 @@ final keySessionProvider = Provider<KeySession>((ref) => KeySession());
 ///   [SecurityStatus.disabled]     → Firebase nonaktif / pengguna lokal.
 enum SecurityStatus { disabled, needsUpgrade, locked, ready }
 
+final accountDeletionPendingProvider = StreamProvider.autoDispose
+    .family<bool, String>((ref, uid) => FirestoreStorage(uid).watchAccountDeletion());
+
 final securityStatusProvider =
     FutureProvider<SecurityStatus>((ref) async {
   final auth = ref.watch(authStateProvider).valueOrNull;
   if (auth == null || auth.isLocal || !auth.hasPassword) {
+    return SecurityStatus.disabled;
+  }
+  if (ref.watch(accountDeletionPendingProvider(auth.uid)
+      .select((status) => status.valueOrNull == true))) {
     return SecurityStatus.disabled;
   }
   // Kunci perangkat yang sudah tersimpan cukup untuk membaca salinan offline.
